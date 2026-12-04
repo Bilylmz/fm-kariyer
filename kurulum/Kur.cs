@@ -105,6 +105,7 @@ static class Kur
 
     static void Shortcut(string path)
     {
+        File.Delete(path); // Aynı adlı eski kısayolun ayarları yenisine taşınmasın.
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic link = shell.CreateShortcut(path);
         link.TargetPath = Exe;
