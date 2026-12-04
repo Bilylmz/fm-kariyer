@@ -18,10 +18,11 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
 import fmsave
 
-DEFAULT_SAVE = Path.home() / "Downloads/last save overwrite backup(1) (v02).fm"
+# Son açılan kaydın yolu; uygulama bir dahaki sefere onunla başlar.
+LAST_SAVE = Path(os.environ["LOCALAPPDATA"]) / "FM Kariyer" / "son-kayit.txt"
 PORT = 8766
 LOCK = threading.RLock()
-STATE = {"app": "fm-kariyer", "status": "empty", "message": "Kayıt seçerek başla.", "path": str(DEFAULT_SAVE)}
+STATE = {"app": "fm-kariyer", "status": "empty", "message": "Sağ üstteki “Kayıt aç” düğmesiyle FM26 kayıt dosyanı seç.", "path": ""}
 PLAYERS = []
 BY_ID = {}
 FINANCES = []
@@ -66,6 +67,8 @@ def load_save(path):
                            "team_counts": {str(slot): sum(p.team_slot == slot for p in squad) for slot in sorted({p.team_slot for p in squad if p.team_slot is not None})},
                            "squad": [compact(p) for p in squad], "finance_count": len(finance),
                            "last_finance": finance[-1] if finance else None}
+        LAST_SAVE.parent.mkdir(exist_ok=True)
+        LAST_SAVE.write_text(str(path), encoding="utf-8")
         with LOCK:
             PLAYERS, BY_ID, FINANCES = players, {p.uid: p for p in players}, finance
             STATE.update(details, status="ready", message="Kayıt okundu", warnings=[str(w.message) for w in caught])
@@ -220,8 +223,10 @@ if __name__ == "__main__":
             sys.exit(0)
         except Exception:
             raise RuntimeError("Uygulama başlatılamadı: 8766 bağlantı noktası kullanımda.")
-    if DEFAULT_SAVE.is_file():
-        begin_load(DEFAULT_SAVE)
+    if LAST_SAVE.is_file():
+        last = Path(LAST_SAVE.read_text(encoding="utf-8"))
+        if last.is_file():
+            begin_load(last)
     if not args.no_browser:
         window = open_window()
         threading.Thread(target=lambda: (window.wait(), server.shutdown()), daemon=True).start()

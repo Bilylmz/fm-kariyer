@@ -18,6 +18,14 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Kurulu sürümde kısayol bu dosyayı açar; yanındaki app.py sunucuyu başlatıp pencereyi adresle yeniden çağırır.
+        string root = Path.GetFullPath(Path.Combine(Application.StartupPath, ".."));
+        string python = Path.Combine(root, "python", "pythonw.exe");
+        if (args.Length == 0 && File.Exists(python))
+        {
+            Process.Start(new ProcessStartInfo(python, "\"" + Path.Combine(root, "app.py") + "\"") { UseShellExecute = false, WorkingDirectory = root });
+            return;
+        }
         bool first;
         using (new Mutex(true, @"Local\FMKariyerPencere", out first))
         {
@@ -96,6 +104,11 @@ class MainWindow : Form
             settings.IsGeneralAutofillEnabled = false;
             settings.IsReputationCheckingRequired = false;
             view.CoreWebView2.Navigate(url);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            MessageBox.Show(this, "Windows'un WebView2 bileşeni bu bilgisayarda yok. Microsoft'un sitesinden \"WebView2 Runtime\" kurup yeniden dene.", "FM Kariyer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
         }
         catch (Exception error)
         {
