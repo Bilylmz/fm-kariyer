@@ -27,8 +27,12 @@ BY_ID = {}
 FINANCES = []
 
 
+# NFKD bu harfleri ayrıştırmaz; aramada klavyedeki karşılıklarıyla eşleşsinler.
+LETTERS = str.maketrans({"ı": "i", "ø": "o", "ł": "l", "æ": "ae", "ə": "e", "đ": "d", "ð": "d", "þ": "th"})
+
+
 def normalize(value):
-    return "".join(c for c in unicodedata.normalize("NFKD", value.casefold().replace("ı", "i")) if not unicodedata.combining(c))
+    return "".join(c for c in unicodedata.normalize("NFKD", value.casefold().translate(LETTERS)) if not unicodedata.combining(c))
 
 
 def compact(player):
@@ -45,6 +49,7 @@ def load_save(path):
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
+            warnings.simplefilter("ignore", ResourceWarning)
             with fmsave.open(path, strict=True) as save:
                 if save.info.game != "FM26":
                     raise ValueError("Bu sürüm yalnız FM26 kayıtlarını destekliyor.")
@@ -105,10 +110,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if route.path in ("/assets/icon.webp", "/assets/mascot.webp"):
+        if route.path in ("/assets/icon.webp", "/assets/mascot.webp", "/assets/fm-kariyer.ico"):
             data = (ROOT / route.path[1:]).read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "image/webp")
+            self.send_header("Content-Type", "image/x-icon" if route.path.endswith(".ico") else "image/webp")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -154,18 +159,18 @@ class Handler(BaseHTTPRequestHandler):
                         if baseline:
                             results = [p for p in results if p.ability.current > baseline.ability.current and p.uid != baseline.uid]
                     sort = args.get("sort", "ca")
-                    if sort == "wage":
-                        results = sorted(results, key=lambda p: (p.contract.wage if p.contract else float("inf"), -p.ability.current))
-                    elif sort == "age":
-                        results = sorted(results, key=lambda p: (p.age if p.age is not None else 999, -p.ability.current))
-                    elif sort == "name":
-                        results = sorted(results, key=lambda p: normalize(p.name or ""))
-                    else:
-                        results = sorted(results, key=lambda p: -p.ability.current)
+                    value = {"wage": lambda p: p.contract.wage if p.contract else None, "age": lambda p: p.age,
+                             "name": lambda p: normalize(p.name or "") or None, "pa": lambda p: p.ability.potential,
+                             "contract": lambda p: p.contract.end if p.contract else None}.get(sort, lambda p: p.ability.current)
+                    descending = args.get("dir", "asc" if sort in ("wage", "age", "name", "contract") else "desc") == "desc"
+                    results = sorted(results, key=lambda p: -p.ability.current)
+                    # Değeri bilinmeyen oyuncular iki yönde de sonda kalır.
+                    results = (sorted((p for p in results if value(p) is not None), key=value, reverse=descending)
+                               + [p for p in results if value(p) is None])
                     page = max(0, int(args.get("page", "0")))
                     return self.respond({"total": len(results), "page": page, "rows": [compact(p) for p in results[page * 60:page * 60 + 60]]})
-                except ValueError as error:
-                    return self.respond({"error": str(error)}, 400)
+                except ValueError:
+                    return self.respond({"error": "Geçersiz filtre. Sayı alanlarına tam sayı yaz."}, 400)
         self.respond({"error": "Bulunamadı"}, 404)
 
     def do_POST(self):
@@ -188,24 +193,13 @@ class Handler(BaseHTTPRequestHandler):
                 if result.returncode:
                     raise ValueError("Dosya seçici açılamadı; dosya yolunu kullanabilirsin.")
                 return self.respond({"path": result.stdout.strip()})
-            if self.path == "/api/quit":
-                self.respond({"ok": True})
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
-                return
             self.respond({"error": "Bulunamadı"}, 404)
         except (ValueError, KeyError, OSError) as error:
             self.respond({"error": str(error)}, 400)
 
 
 def open_window():
-    url = f"http://127.0.0.1:{PORT}"
-    for folder in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", "")):
-        edge = Path(folder) / "Microsoft/Edge/Application/msedge.exe"
-        if edge.is_file():
-            subprocess.Popen([str(edge), f"--app={url}", "--window-size=1440,940"])
-            return
-    import webbrowser
-    webbrowser.open(url)
+    return subprocess.Popen([str(ROOT / "pencere" / "FM Kariyer.exe"), f"http://127.0.0.1:{PORT}"])
 
 
 if __name__ == "__main__":
@@ -222,14 +216,15 @@ if __name__ == "__main__":
                 if json.load(response).get("app") != "fm-kariyer":
                     raise RuntimeError("8766 bağlantı noktası başka bir uygulama tarafından kullanılıyor.")
             if not args.no_browser:
-                open_window()
+                open_window()  # Pencere zaten açıksa onu öne getirir.
             sys.exit(0)
         except Exception:
             raise RuntimeError("Uygulama başlatılamadı: 8766 bağlantı noktası kullanımda.")
     if DEFAULT_SAVE.is_file():
         begin_load(DEFAULT_SAVE)
     if not args.no_browser:
-        open_window()
+        window = open_window()
+        threading.Thread(target=lambda: (window.wait(), server.shutdown()), daemon=True).start()
     try:
         server.serve_forever()
     finally:
