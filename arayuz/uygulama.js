@@ -66,8 +66,10 @@ const money = n => n == null ? '—' : (n < 0 ? '-' : '') + sign() + fmt(Math.ab
 const unknown = n => n == null ? '<span class="unknown" title="Kayıttan okunamadı">bilinmiyor</span>' : money(n);
 // Değer her yerde aynı gösterilir: okunamayan "bilinmiyor", güvenilmeyen soru işaretli.
 const value = p => p.free ? 'bedelsiz' : ['sozlesme', 'madde'].includes(p.doubt) ? `<span class="unknown" title="${p.doubt === 'madde' ? 'Bu değer, kulübüne açık olmayan bir serbest kalma maddesiyle sınırlı; gerçek bedel daha yüksek olabilir' : 'Sözleşme bitişi okunamadığı için bu değer doğrulanamıyor'}">${money(p.value)} ?</span>` : p.value == null ? `<span class="unknown" title="${p.doubt === 'yas' ? 'Oyun, 31 yaş üstü uzun sözleşmeli oyunculara değer yazmıyor; bedelsiz demek değildir' : 'Kayıttan okunamadı'}">bilinmiyor</span>` : money(p.value);
-const fromInput = text => text === '' ? '' : Math.round(Number(text) / rate());
-const toInput = pounds => Math.round(pounds * rate());
+// Para kutularına 5000000 da 5.000.000 da yazılabilir; ayırıcılar atılır, kutudan çıkınca binlik noktalar eklenir.
+const digits = text => { const found = String(text ?? '').replace(/\D/g, ''); return found === '' ? '' : Number(found); };
+const fromInput = text => digits(text) === '' ? '' : Math.round(digits(text) / rate());
+const toInput = pounds => fmt(Math.round(pounds * rate()));
 
 // --- Ortak parçalar ----------------------------------------------------------------
 
@@ -221,11 +223,11 @@ function fillRoles(form, value = form.elements.role.value) {
 const readForm = form => Object.fromEntries([...form.elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? (e.checked ? e.value : '') : e.value]));
 const writeForm = (form, values) => [...form.elements].filter(e => e.name && e.type !== 'checkbox').forEach(e => { e.value = values[e.name] ?? (e.name === 'sort' ? 'ca' : ''); });
 
-// Formdaki değerleri API parametrelerine çevirir; para alanları sterline döner, boş alanlar gönderilmez.
+// Formdaki değerleri API parametrelerine çevirir; para alanları sterline döner, boş alanlar gönderilmez. Sayısı yazılmayan özellikte kutuda görünen 15 geçerlidir.
 function parameters(form) {
   const values = readForm(form), result = {};
   for (const element of form.elements) if (element.name && 'money' in element.dataset) values[element.name] = fromInput(values[element.name]);
-  const attributes = [1, 2, 3, 4].filter(i => values['attr' + i] && values['least' + i]).map(i => `${values['attr' + i]}:${values['least' + i]}`).join(',');
+  const attributes = [1, 2, 3, 4].filter(i => values['attr' + i]).map(i => `${values['attr' + i]}:${values['least' + i] || 15}`).join(',');
   if (attributes) result.attributes = attributes;
   for (const [key, value] of Object.entries(values)) if (value !== '' && !/^(attr|least)\d$/.test(key)) result[key] = value;
   return result;
@@ -506,7 +508,7 @@ const renderFinance = guard(async () => {
 });
 
 function renderCost() {
-  const form = readForm($('costForm')), b = state.budget, n = key => Math.max(0, Number(form[key]) || 0) / rate();
+  const form = readForm($('costForm')), b = state.budget, n = key => (digits(form[key]) || 0) / rate();
   const fee = n('fee'), wage = n('wage'), other = n('other'), years = Math.min(6, Math.max(1, Math.round(Number(form.years)) || 1)), yearly = wage * 52;
   const left = (value, limit) => `<dd class="${limit < 0 ? 'loss' : 'gain'}">${money(value)}</dd>`;
   $('costResult').innerHTML = `<dl class="facts inset"><dt>Yıllık maaş (52 hafta)</dt><dd>${money(yearly)}</dd><dt>${years} yıllık maaş</dt><dd>${money(yearly * years)}</dd><dt><b>Toplam transfer maliyeti</b></dt><dd class="big">${money(fee + other + yearly * years)}</dd><dt>Yıl başına</dt><dd>${money((fee + other) / years + yearly)}</dd>${b ? `<dt>Transferden sonra kalan bütçe</dt>${left(b.transfer - fee, b.transfer - fee)}<dt>Maaş bütçesinde kalan / hafta</dt>${left(b.wage_room - wage, b.wage_room - wage)}` : ''}</dl><p class="note inset">Primler, maaş artışları ve satış gelirinden pay dahil değildir.${b ? ` Bütçe ${month(b.month)} sonu kaydındandır; imza ve menajer ücreti transfer bütçesinden düşülmez.` : ''}</p>`;
@@ -577,6 +579,7 @@ $('compareSquad').onchange = event => { if (event.target.value) addCompare(Numbe
 $('compareClear').onclick = () => { compareIds = []; countCompare(); renderCompare(); };
 $('radar').onchange = () => renderCompare();
 $('costForm').oninput = renderCost;
+all('[data-money]').forEach(input => input.addEventListener('change', () => { const n = digits(input.value); input.value = n === '' ? '' : fmt(n); }));
 
 $('listSelect').onchange = event => { activeList = event.target.value; showLists(lists); };
 $('listNew').onclick = async () => {
@@ -622,8 +625,8 @@ $('currencyForm').onsubmit = async event => {
   catch (error) { event.target.querySelector('.error').textContent = error.message; return; }
   $('currencyModal').close();
   // Yazılmış tutarlar yeni para biriminde aynı sterlini göstermeye devam eder.
-  const convert = value => value === '' || value == null ? value : Math.round(Number(value) / before * rate());
-  all('[data-money], #costForm [name=fee], #costForm [name=wage], #costForm [name=other]').forEach(input => { input.value = convert(input.value); });
+  const convert = value => digits(value) === '' ? '' : fmt(Math.round(digits(value) / before * rate()));
+  all('[data-money]').forEach(input => { input.value = convert(input.value); });
   for (const table of Object.values(tables)) for (const key of ['min_value', 'max_value', 'max_wage']) if (table.form[key]) table.form[key] = String(convert(table.form[key]));
   if (['squad', 'search'].includes(view)) tables[view].form = readForm($('filters'));
   renderState();

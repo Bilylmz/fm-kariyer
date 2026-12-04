@@ -202,8 +202,7 @@ nav button.active .count{background:var(--ink);color:var(--cream)}
 .filter-grid>button{min-height:36px;padding:4px 12px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .pair.wide{grid-template-columns:minmax(0,1fr) 62px}
-.pair [data-money]{appearance:textfield;padding-inline:5px;font-size:13px;letter-spacing:-.03em}
-.pair [data-money]::-webkit-inner-spin-button{display:none}
+.pair [data-money]{padding-inline:5px;font-size:13px;letter-spacing:-.03em}
 .workspace .filter-grid{max-height:34vh;overflow:auto}
 
 /* Genel bakış */

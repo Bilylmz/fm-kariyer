@@ -420,6 +420,14 @@ class Cache(unittest.TestCase):
         self.assertNotIn(app.cache_key(save), (first,))
 
 
+class Page(unittest.TestCase):
+    def test_money_fields_accept_thousands_separators(self):
+        # type="number" kutusu 5.000.000 yazısını 5 okur.
+        fields = [tag for tag in (ROOT / "index.html").read_text(encoding="utf-8").split("<") if "data-money" in tag]
+        self.assertEqual(len(fields), 8)
+        self.assertFalse([tag for tag in fields if "type=" in tag])
+
+
 class Squad(unittest.TestCase):
     def test_assignment_is_optimal(self):
         from itertools import permutations

@@ -67,8 +67,8 @@
 <label>Yaş<span class="pair"><input name="min_age" type="number" min="0" placeholder="en az"><input name="max_age" type="number" min="0" placeholder="en çok"></span></label>
 <label>CA<span class="pair"><input name="min_ca" type="number" min="0" max="200" placeholder="en az"><input name="max_ca" type="number" min="0" max="200" placeholder="en çok"></span></label>
 <label>PA<span class="pair"><input name="min_pa" type="number" min="0" max="200" placeholder="en az"><input name="max_pa" type="number" min="0" max="200" placeholder="en çok"></span></label>
-<label><span>Transfer değeri (<span class="unit"></span>)</span><span class="pair"><input name="min_value" data-money type="number" min="0" placeholder="en az"><input name="max_value" data-money type="number" min="0" placeholder="en çok"></span></label>
-<label><span>En fazla maaş / hafta (<span class="unit"></span>)</span><input name="max_wage" data-money type="number" min="0" placeholder="Sınır yok"></label>
+<label><span>Transfer değeri (<span class="unit"></span>)</span><span class="pair"><input name="min_value" data-money inputmode="numeric" autocomplete="off" placeholder="en az"><input name="max_value" data-money inputmode="numeric" autocomplete="off" placeholder="en çok"></span></label>
+<label><span>En fazla maaş / hafta (<span class="unit"></span>)</span><input name="max_wage" data-money inputmode="numeric" autocomplete="off" placeholder="Sınır yok"></label>
 <label>Sözleşme bitişi<select name="ends"><option value="">Fark etmez</option><option value="6">6 ay içinde</option><option value="12">12 ay içinde</option><option value="18">18 ay içinde</option><option value="24">24 ay içinde</option></select></label>
 <label>Durum<select name="status"><option value="">Fark etmez</option><option value="free">Serbest</option><option value="loan">Kiralık</option><option value="club">Kulübünde</option></select></label>
 <label>Tercih edilen ayak<select name="foot"><option value="">Fark etmez</option><option value="right">Sağ</option><option value="left">Sol</option><option value="both">İki ayak</option></select></label>
@@ -95,8 +95,8 @@
 <div class="filter-grid">
 <label>Mevki<select name="position" data-positions="Tüm mevkiler"></select></label>
 <label>Rol<select name="role"></select></label>
-<label><span>Bütçe (<span class="unit"></span>)</span><input name="budget" data-money type="number" min="0" placeholder="Sınır yok"></label>
-<label><span>En fazla maaş / hafta (<span class="unit"></span>)</span><input name="max_wage" data-money type="number" min="0" placeholder="Sınır yok"></label>
+<label><span>Bütçe (<span class="unit"></span>)</span><input name="budget" data-money inputmode="numeric" autocomplete="off" placeholder="Sınır yok"></label>
+<label><span>En fazla maaş / hafta (<span class="unit"></span>)</span><input name="max_wage" data-money inputmode="numeric" autocomplete="off" placeholder="Sınır yok"></label>
 <label class="scout-only">En az kalite (0–100)<input name="min_quality" type="number" min="0" max="100" placeholder="Kadro seviyen"></label>
 <label>Yaş<span class="pair"><input name="min_age" type="number" min="0" placeholder="en az"><input name="max_age" type="number" min="0" placeholder="en çok"></span></label>
 <label>Ülke<select name="country" data-countries></select></label>
@@ -132,10 +132,10 @@
 <div class="columns even">
 <form class="panel" id="costForm"><div class="section-head"><h2>Transfer maliyeti</h2><small>Tahmin</small></div>
 <div class="filter-grid">
-<label><span>Bonservis (<span class="unit"></span>)</span><input name="fee" type="number" min="0" placeholder="0"></label>
-<label><span>Yeni haftalık maaş (<span class="unit"></span>)</span><input name="wage" type="number" min="0" placeholder="0"></label>
+<label><span>Bonservis (<span class="unit"></span>)</span><input name="fee" data-money inputmode="numeric" autocomplete="off" placeholder="0"></label>
+<label><span>Yeni haftalık maaş (<span class="unit"></span>)</span><input name="wage" data-money inputmode="numeric" autocomplete="off" placeholder="0"></label>
 <label>Sözleşme (yıl)<input name="years" type="number" min="1" max="6" value="3"></label>
-<label><span>İmza ve menajer ücreti (<span class="unit"></span>)</span><input name="other" type="number" min="0" placeholder="0"></label>
+<label><span>İmza ve menajer ücreti (<span class="unit"></span>)</span><input name="other" data-money inputmode="numeric" autocomplete="off" placeholder="0"></label>
 </div><p class="note inset" id="costPlayer"></p><div id="costResult"></div></form>
 <div class="panel"><div class="section-head"><h2>Yıllık maaş maliyeti</h2><small id="wageTotal"></small></div><div class="table-wrap short"><table><thead><tr><th>Oyuncu</th><th class="num">Haftalık</th><th class="num">Yıllık</th><th>Sözleşme</th></tr></thead><tbody id="wageRows"></tbody></table></div></div>
 </div>
