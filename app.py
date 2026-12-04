@@ -105,6 +105,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if route.path in ("/assets/icon.webp", "/assets/mascot.webp"):
+            data = (ROOT / route.path[1:]).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/webp")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         with LOCK:
             if route.path == "/api/state":
                 return self.respond(STATE)
@@ -205,6 +212,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    # Windows, SO_REUSEADDR açıkken aynı porta ikinci bir kopyanın bağlanmasına izin verir.
+    ThreadingHTTPServer.allow_reuse_address = False
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
