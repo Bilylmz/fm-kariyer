@@ -14,7 +14,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import pickle
 import secrets
 import subprocess
 import sys
@@ -24,7 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from core import export, scout, squad, store
+from core import export, kayit, scout, squad, store
 from core.career import Career, InputError
 
 # Son açılan kaydın yolu; uygulama bir dahaki sefere onunla başlar.
@@ -50,39 +49,35 @@ FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/arayuz/stil.css": ("
 def cache_key(path):
     """Kayıt dosyası, okuyucu ya da puanlama ağırlıkları değişince değişir."""
     info, code = path.stat(), hashlib.blake2b()
-    for file in sorted([*(ROOT / "core").glob("*.py"), *(ROOT / "veri").glob("*.json"), ROOT / "vendor/fmsave/_version.py"]):
+    for file in sorted([*(ROOT / "core").glob("*.py"), *(ROOT / "veri").glob("*.json"), *(ROOT / "vendor/fmsave").rglob("*.py")]):
         code.update(file.read_bytes())
     return f"{path}|{info.st_size}|{info.st_mtime_ns}|{code.hexdigest()}"
 
 
 def cached(key):
-    """Önbellek bu kayda aitse açık dosya. Bozuk önbellek yok sayılır; kayıt yeniden okunur."""
+    """Önbellek bu kayda aitse ve sağlamsa iki parçası; değilse None, kayıt yeniden okunur."""
     try:
-        file = CACHE.open("rb")
-    except OSError:
+        with CACHE.open("rb") as file:
+            if file.readline() != key.encode("utf-8") + b"\n":
+                return None
+            found = kayit.unpack(file.readline()), kayit.unpack(file.readline())
+            return found if "players" in found[0] and "members" in found[1] else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError):
         return None
-    try:
-        if pickle.load(file) == key:
-            return file
-    except Exception:
-        pass
-    file.close()
-    return None
 
 
 @contextmanager
 def parts(path):
-    """Okunan kaydın parçalarını veren akış: önbellek dosyası ya da okuyucu süreç."""
+    """Okunan kaydın parçaları: önbellekten ya da okuyucu süreçten."""
     global READER
     key = cache_key(path)
-    if file := cached(key):
-        with file:
-            yield file
+    if found := cached(key):
+        yield iter(found)
         return
     READER = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "app.py"), "--oku", str(path), str(CACHE), key],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **HIDDEN)
     with READER:
-        yield READER.stdout
+        yield map(kayit.unpack, READER.stdout)
 
 
 def load_save(path, number):
@@ -91,9 +86,9 @@ def load_save(path, number):
     career = None
     try:
         with parts(path) as stream:
-            data = pickle.load(stream)
-            if isinstance(data, tuple):
-                raise InputError(data[1])
+            data = next(stream)
+            if "hata" in data:
+                raise InputError(data["hata"])
             career = Career(data)
             kept = store.Store(career)
             store.FOLDER.mkdir(parents=True, exist_ok=True)
@@ -104,11 +99,11 @@ def load_save(path, number):
             # Binlerce kalıcı nesneyi her çöp toplamada yeniden taramak aramaları yavaşlatır.
             gc.collect()
             gc.freeze()
-            data = pickle.load(stream)
+            data = next(stream)
             with LOCK:
-                career.add_leagues(data if isinstance(data, dict) else {"leagues": {}, "members": {}, "failed": True})
+                career.add_leagues(data if "members" in data else {"leagues": {}, "members": {}, "failed": True})
     except Exception as error:
-        if not isinstance(error, (InputError, EOFError, pickle.UnpicklingError)):
+        if not isinstance(error, (InputError, StopIteration, ValueError)):
             traceback.print_exc()
         text = str(error) if isinstance(error, InputError) else "Kayıt okunamadı. Dosya bozuk olabilir; oyundan yeniden kaydedip dene."
         with LOCK:

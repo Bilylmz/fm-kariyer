@@ -1,16 +1,24 @@
-"""Akıllı Scout: sekiz ayrı sıralama ve bir oyuncunun yerine alınabilecekler. Mantık: docs/PUANLAMA.md"""
+"""Akıllı Scout: dokuz ayrı sıralama ve bir oyuncunun yerine alınabilecekler. Mantık: docs/PUANLAMA.md
 
-from core import scoring, squad
+Her sonuç iki ayrı listedir: bedeli kayıttan doğrulanabilenler ve doğrulanamayanlar. İkinciler hiçbir zaman bütçeye uygun sayılmaz.
+"""
+
+from core import scoring, squad, transfer
 from core.career import PAGE, InputError, choice, number, rounded
 from core.model import ATTRIBUTES, POSITIONS
 
 LIMITS = scoring.LIMITS
 MODES = {
-    "firsat": "En iyi fiyat/performans", "kalite": "En kaliteli", "hazir": "En iyi hazır transfer", "maliyet": "En düşük toplam maliyet",
+    "firsat": "En iyi fiyat/performans", "elit": "Elit fırsatlar", "kalite": "En kaliteli", "hazir": "En iyi hazır transfer", "maliyet": "En düşük toplam maliyet",
     "potansiyel": "En yüksek potansiyel", "genc": "En iyi genç yetenek", "serbest": "En iyi serbest oyuncu", "sozlesme": "Sözleşmesi yakında biten"}
 # Bu sıralamalarda kadrodan iyi olma koşulu yoktur.
 WITHOUT_FLOOR = ("potansiyel", "genc", "serbest")
+# Bu sıralamalar bedelsiz kurulamaz; bedeli bilinmeyenler bütçe yazılmasa da ayrı listeye gider.
+NEED_PRICE = ("firsat", "maliyet", "sozlesme")
 FILTERS = ("country", "league", "nation", "club", "min_age", "max_age", "foot", "status", "min_ca", "min_pa", "ends")
+# Gelme olasılığı süzgeci: gösterilecek en düşük puan. "olasi" yalnız çok düşükleri, "yuksek" ortanın altındakileri gizler.
+CHANCES = {"olasi": transfer.CHANCE["duzeyler"]["düşük"], "yuksek": transfer.CHANCE["duzeyler"]["orta"]}
+UNCERTAIN_SHOWN = 20
 
 
 def money_text(amount, settings):
@@ -22,119 +30,172 @@ def money_text(amount, settings):
     return f"{sign}{value / 1000:.0f} bin" if value >= 10_000 else f"{sign}{value:,.0f}".replace(",", ".")
 
 
-def reputation_limit(career):
-    """Tahmin: kadronun en tanınmış oyuncusundan çok daha ünlü biri büyük olasılıkla gelmez."""
-    known = [p.reputation for p in career.first_team() if p.reputation]
-    return max(known) + LIMITS["itibar_payi"] if known else None
+class Search:
+    """Bir scout aramasının sınırları ve adayların bunlara göre bedeli, maaşı ve gelme olasılığı."""
+
+    def __init__(self, career, args, position, need_price):
+        self.career, self.position = career, position
+        self.budget, self.max_wage = number(args, "budget"), number(args, "max_wage")
+        self.fee_share, self.wage_share = (1 + (number(args, key, 0, 500) or 0) / 100 for key in ("fee_extra", "wage_extra"))
+        self.years = number(args, "years", 1, 6) or 3
+        self.need_price = need_price or self.budget is not None
+        self.least = CHANCES.get(choice(args, "chance", CHANCES))
+        self.tests = career.filters({k: args[k] for k in FILTERS if args.get(k)})
+        self.reference, money = career.wage_reference(), career.budget()
+        self.purse = self.budget if self.budget is not None else money and money["transfer"]
+        self.hidden = self.agreed = 0
+
+    def terms(self, p):
+        fee, basis = self.career.price(p)
+        fee = None if fee is None else round(fee * self.fee_share)
+        wage = self.career.demand(p)
+        wage = None if wage is None else round(wage * self.wage_share)
+        score, level, _ = self.career.chance(p, fee, wage, self.reference, self.purse)
+        return {"fee": fee, "basis": basis, "demand": wage, "cost": None if fee is None or wage is None else fee + wage * 52 * self.years,
+                "chance_score": score, "chance_level": level}
+
+    def candidates(self, rate):
+        """(oyuncu, rate sonucu, koşullar, bedeli doğrulandı mı). `rate` None verirse oyuncu elenir; maaş ve olasılık yalnız kalanlar için hesaplanır."""
+        career, index = self.career, POSITIONS.index(self.position) if self.position else None
+        for p in career.men:
+            if not p.best or (career.club_id is not None and career.club_id in (p.club, p.loan_from)):
+                continue
+            if index is not None and p.positions[index] < LIMITS["en_az_mevki_notu"] or not all(test(p) for test in self.tests):
+                continue
+            fee = career.price(p)[0]
+            if self.budget is not None and fee is not None and fee * self.fee_share > self.budget:
+                continue
+            rated = rate(p)
+            if rated is None:
+                continue
+            terms = self.terms(p)
+            fee, wage = terms["fee"], terms["demand"]
+            if self.max_wage is not None and wage is not None and wage > self.max_wage:
+                continue
+            yield p, rated, terms, not (self.need_price and fee is None or self.max_wage is not None and wage is None)
+
+    def reachable(self, p, terms):
+        """Kaliteyi geçen adaylarda son eleme; gizlenenlerin sayısı kullanıcıya söylenir."""
+        if p.agreed:
+            self.agreed += 1
+            return False
+        if self.least is not None and terms["chance_score"] is not None and terms["chance_score"] < self.least:
+            self.hidden += 1
+            return False
+        return True
 
 
-def candidates(career, args, position):
-    """(uygun oyuncular, fiyatı ya da maaşı bilinmediği için sınırla karşılaştırılamayanların sayısı)"""
-    budget, max_wage = number(args, "budget"), number(args, "max_wage")
-    tests = career.filters({k: args[k] for k in FILTERS if args.get(k)})
-    limit = reputation_limit(career) if args.get("realistic") == "1" else None
-    index = POSITIONS.index(position) if position else None
-    unknown, found = 0, []
-    for p in career.men:
-        if not p.best or (career.club_id is not None and career.club_id in (p.club, p.loan_from)):
-            continue
-        if index is not None and p.positions[index] < LIMITS["en_az_mevki_notu"]:
-            continue
-        if (limit is not None and p.reputation is not None and p.reputation > limit) or any(not test(p) for test in tests):
-            continue
-        if (budget is not None and p.fee is not None and p.fee > budget) or (max_wage is not None and p.wage is not None and p.wage > max_wage):
-            continue
-        if (budget is not None and p.fee is None) or (max_wage is not None and p.wage is None and not p.free):
-            unknown += 1
-            continue
-        found.append(p)
-    return found, unknown
-
-
-def floors(career, args, position, role):
-    """(mevkiye göre istenen en düşük kalite, otomatik mi). Kullanıcı yazmadıysa kadronun o mevkideki seviyesi."""
+def floors(career, args, position, role, mode):
+    """(mevkiye göre istenen en düşük kalite, otomatik mi). Kullanıcı yazmadıysa kadronun o mevkideki, elit aramada üst düzey kulüplerin seviyesi."""
     chosen = number(args, "min_quality", 0, 100)
     if chosen is not None:
         return lambda code: chosen, False
+    if mode == "elit":
+        return lambda code: career.elite(), True
     eleven = squad.best_eleven(career)
     cache = {}
 
     def floor(code):
         if code not in cache:
             own = squad.level(career, code, role if code == position else None, eleven)
-            # Kulüp yoksa dünya genelinde iyi sayılan bir taban: o gruptaki tavanın dörtte üçü.
-            cache[code] = career.market.ceiling[scoring.GROUP[code]] * .75 if own is None else own
+            # Kulüp yoksa dünya genelinde iyi sayılan bir taban: tavanın dörtte üçü.
+            cache[code] = career.market.ceiling * .75 if own is None else own
         return cache[code]
     return floor, True
 
 
-def details(career, p, position, rated, least, years, measure):
+def details(search, p, position, rated, least, measure, terms):
     role, score, q = rated
-    chance = career.market.opportunity(p, position, q, least, career.date)
-    cost, estimated = scoring.total_cost(p, years, chance["expected_wage"])
-    return {"position": position, "role": role, "score": score, "quality": q, "floor": least, "measure": measure, "chance": chance, "cost": cost, "estimated": estimated,
+    career = search.career
+    return {"position": position, "role": role, "score": score, "quality": q, "floor": least, "measure": measure, **terms,
+            "chance": career.market.opportunity(p, position, q, least, career.date, terms["fee"], terms["demand"], search.years),
             "left": scoring.months_left(p, career.date)}
 
 
-def rank_value(mode, p, info, career):
-    """Sıralama değeri (büyük olan üstte); oyuncu bu sıralamaya girmiyorsa None."""
-    q, left, code, young = info["quality"], info["left"], info["position"], LIMITS["genc_paylari"]
-    if mode == "firsat":
-        return info["chance"]["score"]
-    if mode == "kalite":
+def suits(mode, p, career):
+    """Oyuncu bu sıralamaya girebilir mi? Yalnız kendi kaydına bakar; pahalı hesaplardan önce eler."""
+    if mode == "serbest":
+        return p.free
+    if mode == "sozlesme":
+        left = scoring.months_left(p, career.date)
+        return left is not None and left <= LIMITS["sozlesme_ay"]
+    if mode in ("potansiyel", "genc"):
+        return p.age is not None and bool(p.pa) and p.age <= LIMITS["genc_yas" if mode == "genc" else "potansiyel_yas"]
+    return True
+
+
+def rank_value(mode, p, info, career, known=True):
+    """Sıralama değeri (büyük olan üstte); oyuncu bu sıralamaya girmiyorsa None. Bedeli bilinmeyenler fiyat yerine kaliteyle sıralanır."""
+    q, young = info["quality"], LIMITS["genc_paylari"]
+    if mode == "hazir" and q < info["floor"] + 1:
+        return None
+    if mode == "potansiyel":
+        return p.pa + q / 1000
+    if mode == "genc":
+        return 100 * (young["potansiyel"] * scoring.percent(p.pa, 100, 180) + young["kalite"] * scoring.percent(q, 40, career.market.ceiling)
+                      + young["ucuzluk"] * (info["chance"]["cheap"] or 0))
+    if not known or mode in ("kalite", "hazir", "elit", "serbest"):
         return q
     if mode == "maliyet":
         return None if info["cost"] is None else -info["cost"]
-    if mode == "serbest":
-        return q if p.free else None
-    if mode == "sozlesme":
-        return info["chance"]["score"] if left is not None and left <= LIMITS["sozlesme_ay"] else None
-    if p.age is None:
-        return None
-    if mode == "hazir":
-        oldest = LIMITS["kaleci_hazir_yas" if code == "gk" else "hazir_yas"]
-        return q if q >= info["floor"] + 1 and p.age <= oldest and p.fee is not None and (p.wage is not None or p.free) else None
-    if mode == "potansiyel":
-        return p.pa + q / 1000 if p.age <= LIMITS["potansiyel_yas"] else None
-    # genc
-    if p.age > LIMITS["genc_yas"]:
-        return None
-    return 100 * (young["potansiyel"] * scoring.percent(p.pa, 100, 180) + young["kalite"] * scoring.percent(q, 40, career.market.ceiling[scoring.GROUP[code]])
-                  + young["ucuzluk"] * (info["chance"]["cheap"] or 0))
+    return info["chance"]["score"]
+
+
+def in_order(rows):
+    return sorted(rows, key=lambda x: (-x[0], -x[1].ca, x[1].id))
 
 
 def ranking(career, args):
+    """(başlık ve sayılar, bedeli doğrulananlar, doğrulanamayanlar)"""
     mode = choice(args, "mode", MODES) or "firsat"
     position, role = career.position_role(args)
-    years = number(args, "years", 1, 6) or 3
-    floor, automatic = floors(career, args, position, role)
-    found, unknown = candidates(career, args, position)
-    rows = []
-    for p in found:
-        code = position or p.best[0]
-        rated = squad.rate(p, position, role) if position else (p.best[1], p.best[2], scoring.quality(p, p.best[2]))
-        if rated[2] is None or (rated[2] < floor(code) and not (automatic and mode in WITHOUT_FLOOR)):
-            continue
-        info = details(career, p, code, rated, floor(code), years, "Kadro seviyeni" if automatic and career.club_id is not None else "İstenen seviyeyi")
-        value = rank_value(mode, p, info, career)
-        if value is not None:
-            rows.append((value, p, info))
-    rows.sort(key=lambda x: (-x[0], -x[1].ca, x[1].id))
-    return {"mode": mode, "title": MODES[mode], "unknown": unknown, "floor": rounded(floor(position)) if position else None,
-            "automatic": automatic and mode not in WITHOUT_FLOOR}, rows
+    floor, automatic = floors(career, args, position, role, mode)
+    measure = "İstenen seviyeyi" if not automatic or career.club_id is None else "Üst düzey kulüp seviyesini" if mode == "elit" else "Kadro seviyeni"
+    free_floor = automatic and mode in WITHOUT_FLOOR
+    search = Search(career, args, position, mode in NEED_PRICE)
+
+    def find(any_quality):
+        def rate(p):
+            if not suits(mode, p, career):
+                return None
+            rated = squad.rate(p, position, role) if position else (p.best[1], p.best[2], scoring.quality(p, p.best[0], p.best[2]))
+            return rated if rated[2] is not None and (any_quality or rated[2] >= floor(position or p.best[0])) else None
+        lists = {True: [], False: []}
+        for p, rated, terms, known in search.candidates(rate):
+            code = position or p.best[0]
+            info = details(search, p, code, rated, floor(code), measure, terms)
+            value = rank_value(mode, p, info, career, known)
+            if value is not None and search.reachable(p, terms):
+                lists[known].append((value, p, info))
+        return in_order(lists[True]), in_order(lists[False])
+
+    known, uncertain = find(free_floor)
+    hidden, agreed = search.hidden, search.agreed
+    # Elit aramada bu bütçeyle eşiği geçen yoksa boş ekran yerine en yakınlar gösterilir.
+    relaxed = mode == "elit" and automatic and not known
+    if relaxed:
+        known = find(True)[0][:PAGE]
+    return {"mode": mode, "title": MODES[mode], "floor": rounded(floor(position)) if position or mode == "elit" else None, "automatic": automatic and not free_floor,
+            "relaxed": relaxed, "hidden": hidden, "agreed": agreed}, known, uncertain
 
 
 def scout(career, args, settings):
-    info, rows = ranking(career, args)
+    info, rows, uncertain = ranking(career, args)
     page = min(number(args, "page", 0, 10**6) or 0, max(0, (len(rows) - 1) // PAGE))
-    return {**info, "total": len(rows), "page": page, "size": PAGE, "rows": [entry(career, p, i, settings) for _, p, i in rows[page * PAGE:(page + 1) * PAGE]]}
+    return {**info, "total": len(rows), "page": page, "size": PAGE, "rows": [entry(career, p, i, settings) for _, p, i in rows[page * PAGE:(page + 1) * PAGE]],
+            "uncertain_total": len(uncertain), "uncertain": [entry(career, p, i, settings) for _, p, i in uncertain[:UNCERTAIN_SHOWN]]}
 
 
 def entry(career, p, info, settings):
     chance = info["chance"]
-    return {**career.row(p, info["position"], info["role"]), "opportunity": rounded(chance["score"]), "expected_value": chance["expected_value"],
-            "expected_wage": chance["expected_wage"], "cost": info["cost"], "cost_estimated": info["estimated"], "gain": rounded(info["quality"] - info["floor"]),
-            "reason": reason(p, info, settings)}
+    return {**career.row(p, info["position"], info["role"]), "fee": info["fee"], "demand": info["demand"], "opportunity": rounded(chance["score"]),
+            "expected_value": chance["expected_value"], "expected_wage": chance["expected_wage"], "cost": info["cost"], "gain": rounded(info["quality"] - info["floor"]),
+            "chance": rounded(info["chance_score"]), "chance_level": info["chance_level"], "reason": reason(p, info, settings)}
+
+
+DOUBTS = {"yas": "Oyun bu oyuncuya değer yazmamış; 31 yaş üstü uzun sözleşmelilerde böyle olur, bedelsiz demek değildir.",
+          "yok": "Piyasa değeri kayıttan okunamadı.", "sozlesme": "Sözleşme bitişi okunamadığı için kayıttaki düşük değer doğrulanamıyor.",
+          "madde": "Değeri, kulübüne açık olmayan bir serbest kalma maddesiyle sınırlı; isteyecekleri bedel daha yüksek olabilir."}
 
 
 def reason(p, info, settings):
@@ -143,23 +204,22 @@ def reason(p, info, settings):
     if gain >= .5:
         text.append(f"{info['measure']} {squad.comma(gain)} puan aşıyor.")
     if p.free:
-        text.append("Bonservis bedeli yok; maaş isteği bilinmiyor.")
-    elif p.fee is None:
-        text.append("Piyasa değeri kayıttan okunamadı.")
+        text.append("Bonservis bedeli yok.")
+    elif info["fee"] is None:
+        text.append(DOUBTS[p.doubt or "madde"])
     elif chance["expected_value"]:
-        name, ratio = "Serbest kalma bedeli" if p.fee != p.value else "Değeri", chance["expected_value"] / max(p.fee, 1)
+        name, ratio = "Serbest kalma maddesi" if info["basis"] == "madde" else "Değeri", chance["expected_value"] / max(info["fee"], 1)
         if ratio >= 1.5:
-            text.append(f"{name} {money_text(p.fee, settings)}; bu kalitede ortanca {money_text(chance['expected_value'], settings)}.")
+            text.append(f"{name} {money_text(info['fee'], settings)}; bu kalitede ortanca {money_text(chance['expected_value'], settings)}.")
         else:
             text.append(f"{name} bu kaliteye göre yüksek." if ratio <= .67 else f"{name} kalitesine uygun.")
-    # Gençlerin maaşı alt yapı sözleşmesindendir; yeni sözleşmede isteyeceğini göstermez.
-    if p.wage and chance["expected_wage"] and chance["expected_wage"] / p.wage >= 1.5 and (p.age or 99) > LIMITS["genc_yas"]:
-        text.append("Maaşı benzerlerinden düşük.")
+    if info["demand"] and chance["expected_wage"] and chance["expected_wage"] / info["demand"] >= 1.5:
+        text.append("Beklenen maaşı benzerlerinden düşük.")
     if info["left"] is not None and info["left"] <= 12:
         text.append(f"Sözleşmesinin bitmesine {round(info['left'])} ay var.")
-    if p.age is not None and p.age <= LIMITS["potansiyel_yas"] and p.pa - p.ca >= 10:
+    if p.age is not None and p.age <= LIMITS["potansiyel_yas"] and scoring.growth(p) >= 10:
         text.append(f"Gelişebilir (PA {p.pa}).")
-    if p.age is not None and p.age >= scoring.VALUE["kaleci_yas_dususu" if info["position"] == "gk" else "yas_dususu"] + 4:
+    if p.age is not None and p.age >= LIMITS["kaleci_yasli" if info["position"] == "gk" else "yasli"]:
         text.append(f"{p.age} yaşında; kısa vadeli.")
     if p.loan:
         text.append("Şu anda kiralık; asıl kulübüyle görüşülür.")
@@ -175,31 +235,35 @@ def replacements(career, args, settings):
     if current not in career.squad():
         raise InputError("Kadrondan bir oyuncu seç.")
     position, role = career.position_role(args)
-    position = position or current.best[0]
-    role, base_score, base = squad.rate(current, position, role)
+    position = position or (current.best and current.best[0])
+    role, base_score, base = squad.rate(current, position, role) if position else (None, None, None)
     if base is None:
         raise InputError("Bu oyuncunun özellikleri okunamadı.")
-    sort, years = choice(args, "order", ("firsat", "kalite", "maliyet")) or "firsat", number(args, "years", 1, 6) or 3
-    found, unknown = candidates(career, args, position)
-    ready, future = [], []
-    for p in found:
+    sort = choice(args, "order", ("firsat", "kalite", "maliyet")) or "firsat"
+    search = Search(career, args, position, sort != "kalite")
+    ready, future, uncertain = [], [], []
+
+    def rate(p):
         rated = squad.rate(p, position, role)
         if rated[2] is None:
-            continue
+            return None
         better = rated[2] >= base + 1 and rated[1] > base_score
-        growing = not better and p.age is not None and p.age <= LIMITS["genc_yas"] and p.pa > max(current.pa, current.ca) and p.pa - p.ca >= 10
-        if better or growing:
-            info = details(career, p, position, rated, base, years, f"{current.name} seviyesini")
-            value = rank_value(sort, p, info, career) if better else p.pa + rated[2] / 1000
-            (ready if better else future).append((float("-inf") if value is None else value, p, info))
-    for rows in (ready, future):
-        rows.sort(key=lambda x: (-x[0], -x[1].ca, x[1].id))
+        growing = p.age is not None and p.age <= LIMITS["genc_yas"] and scoring.growth(p) >= 10 and p.pa > max(current.pa or 0, current.ca)
+        return (rated, better) if better or growing else None
+
+    for p, (rated, better), terms, known in search.candidates(rate):
+        if (better or known) and search.reachable(p, terms):
+            info = details(search, p, position, rated, base, f"{current.name} seviyesini", terms)
+            value = rank_value(sort, p, info, career, known) if better else p.pa + rated[2] / 1000
+            (uncertain if not known else ready if better else future).append((float("-inf") if value is None else value, p, info))
+    ready, future, uncertain = map(in_order, (ready, future, uncertain))
     important = [i for i, _ in sorted(scoring.WEIGHTS[role], key=lambda w: -w[1])]
 
     def compare(p, info):
-        change = [(ATTRIBUTES[i], p.shown[i] - current.shown[i]) for i in important]
+        change = [(ATTRIBUTES[i], p.shown[i] - current.shown[i]) for i in important if p.shown[i] and current.shown[i]]
         return {**entry(career, p, info, settings), "better": [c for c in change if c[1] >= 2][:5], "worse": [c for c in change if c[1] <= -2][:5],
-                "wage_change": p.wage - current.wage if p.wage is not None and current.wage is not None else None}
+                "wage_change": info["demand"] - current.wage if info["demand"] is not None and current.wage is not None else None}
 
-    return {"current": career.row(current, position, role), "total": len(ready), "future_total": len(future), "unknown": unknown,
-            "ready": [compare(p, i) for _, p, i in ready[:30]], "future": [compare(p, i) for _, p, i in future[:15]]}
+    return {"current": career.row(current, position, role), "total": len(ready), "future_total": len(future), "uncertain_total": len(uncertain),
+            "hidden": search.hidden, "agreed": search.agreed, "ready": [compare(p, i) for _, p, i in ready[:30]], "future": [compare(p, i) for _, p, i in future[:15]],
+            "uncertain": [compare(p, i) for _, p, i in uncertain[:UNCERTAIN_SHOWN]]}

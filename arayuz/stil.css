@@ -235,6 +235,11 @@ nav button.active .count{background:var(--ink);color:var(--cream)}
 .pairs .why td{padding-top:0;white-space:normal;color:var(--muted)}
 .pairs .why span{font-weight:800;color:var(--ink)}
 .pairs .why b{font-weight:600}
+.pairs td.num small{display:block;color:var(--muted);font-size:11px}
+.chance{padding:1px 6px;border:1px solid var(--line);font-style:normal;font-weight:600;color:var(--ink)}
+.chance[data-level="yüksek"]{background:#d9ebdf}
+.chance[data-level="orta"]{background:#fbe6c4}
+.chance[data-level$="düşük"]{background:#f7dbd3}
 .stats.strip{padding:12px 20px;background:var(--pitch);color:#f8efdf;margin-bottom:12px}
 .stats.strip dd{font-size:17px}
 .group.inset{margin-top:4px;padding-top:14px}
@@ -295,7 +300,8 @@ dialog.drawer{width:min(400px,94vw);height:100vh;max-height:none;margin:0 0 0 au
   .workspace .clip{max-width:92px}
   .note-input{width:140px}
   .box{padding:16px}
-  .pairs th,.pairs td,#eleven td,[data-screen=overview] th{padding-inline:7px}
+  #eleven td,[data-screen=overview] th{padding-inline:7px}
+  .pairs th,.pairs td{padding-inline:5px}
   .filter-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 }
 @media(max-width:980px){.columns.even{grid-template-columns:1fr!important}}

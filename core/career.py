@@ -3,18 +3,18 @@
 Her kayıt yeni bir Career nesnesidir. Önbellekler nesnenin içinde olduğu için eski kariyerin verisi yenisine karışamaz.
 """
 
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import timedelta
 from pathlib import Path
 import json
 
-from core import scoring
+from core import scoring, transfer
 from core.model import ACCOMPLISHED, ATTRIBUTES, ATTRIBUTE_INDEX, COMPETENT, POSITIONS, normalize
 
 LABELS = json.loads((Path(__file__).resolve().parent.parent / "veri/ozellikler.json").read_text(encoding="utf-8"))
 PAGE = 60
 SORTS = {
-    "ca": lambda p: p.ca, "pa": lambda p: p.pa, "age": lambda p: p.age, "name": lambda p: p.search, "value": lambda p: p.value,
+    "ca": lambda p: p.ca or None, "pa": lambda p: p.pa, "age": lambda p: p.age, "name": lambda p: p.search, "value": lambda p: p.value,
     "wage": lambda p: p.wage, "contract": lambda p: p.end, "score": lambda p: p.best and p.best[2]}
 
 
@@ -53,10 +53,12 @@ class Career:
         women = {uid for uid, club in self.clubs.items() if club["women"]}
         self.men = [p for p in self.players if p.club not in women]
         self.market = scoring.Market(self.men)
+        self.wages = transfer.Wages(self.men, self.clubs, self.date)
         self.leagues, self.members, self.leagues_ready = {}, {}, False
         self.club_id = None
+        self._elite = None
         self.plan = {}  # Kadro analizindeki diziliş seçimi; kariyer dosyasından gelir.
-        self._orders, self._results = {}, OrderedDict()
+        self._orders, self._results, self._demands = {}, OrderedDict(), {}
         if len(self.managed) == 1:
             self.select_club(self.managed[0]["id"])
 
@@ -67,6 +69,7 @@ class Career:
             raise InputError("Bu kulüp kayıttaki yönetilen kulüplerden biri değil.")
         self.club_id = club_id
         self._results.clear()
+        self._demands.clear()
 
     def add_leagues(self, data):
         self.leagues, self.members, self.leagues_ready = data["leagues"], data["members"], True
@@ -97,6 +100,47 @@ class Career:
         return {"month": last["month"], "transfer": last["transfer_budget_remaining"], "wage_budget": last["wage_budget_weekly"],
                 "payroll": last["wage_payroll_weekly"], "wage_room": last["wage_budget_weekly"] - last["wage_payroll_weekly"]}
 
+    # --- Transfer tahminleri ------------------------------------------------------
+
+    def about(self, uid):
+        return self.clubs.get(uid) or {}
+
+    def price(self, p):
+        """(bilinen en düşük bedel, dayanağı): serbest kalma maddeleri yönetilen kulübün ülkesine göre sayılır."""
+        return transfer.price(p, self.about(self.club_id).get("nation"), self.about(p.loan_from if p.loan else p.club).get("nation"))
+
+    def demand(self, p):
+        """Oyuncunun yönetilen kulüpte isteyeceği haftalık maaş tahmini. Kulüp seçili değilse kendi kulübündeki."""
+        if p.id not in self._demands:
+            self._demands[p.id] = self.wages.demand(p, self.club_id if self.club_id is not None else p.loan_from if p.loan else p.club)
+        return self._demands[p.id]
+
+    def wage_reference(self):
+        """Ödeyebileceğimiz maaş ölçüsü: maaş bütçesindeki boşluk ile kadrodaki en yüksek maaşın büyüğü."""
+        budget = self.budget()
+        return max([budget["wage_room"] if budget else 0, *(p.wage for p in self.squad() if p.wage)], default=0) or None
+
+    def chance(self, p, fee, wage, reference, budget):
+        """Gelme olasılığı tahmini; kulüp seçili değilse hesaplanmaz."""
+        if self.club_id is None:
+            return None, None, {}
+        home = p.loan_from if p.loan else p.club
+        league = lambda uid: (self.leagues.get(self.members.get(uid)) or {}).get("reputation") or None
+        return transfer.chance(p, self.about(self.club_id).get("reputation"), self.about(home).get("reputation"), (league(home), league(self.club_id)),
+                               wage, reference, fee, budget, self.date)
+
+    def elite(self):
+        """Üst düzey kulüp seviyesi: kayıttaki en itibarlı kulüplerin en iyi on birlerinin alt dilimindeki kalite."""
+        if self._elite is None:
+            squads = defaultdict(list)
+            for p in self.men:
+                if p.best and p.slot == 0 and not p.free:
+                    squads[p.club].append(scoring.quality(p, p.best[0], p.best[2]))
+            top = sorted((uid for uid in squads if len(squads[uid]) >= 11), key=lambda uid: -(self.about(uid).get("reputation") or 0))[:scoring.LIMITS["elit_kulup"]]
+            levels = sorted(q for uid in top for q in sorted(squads[uid])[-11:])
+            self._elite = levels[int(len(levels) * scoring.LIMITS["elit_dilim"])] if levels else self.market.ceiling * .9
+        return self._elite
+
     # --- Satırlar ---------------------------------------------------------------
 
     def club_name(self, uid):
@@ -120,11 +164,13 @@ class Career:
             position, role, score = p.best
         else:
             position = role = score = None
-        quality = scoring.quality(p, score)
+        quality = scoring.quality(p, position, score)
+        fee, basis = self.price(p)
+        own = self.club_id is not None and self.club_id in (p.club, p.loan_from)
         return {"id": p.id, "name": p.name, "age": p.age, "club": "Serbest" if p.free else self.club_name(p.club) or "Kulüp okunamadı",
                 "free": p.free, "loan": p.loan, "loan_from": self.club_name(p.loan_from), "country": self.country(p), "league": self.league_name(p),
                 "nation": self.nations.get(p.nations[0]) if p.nations else None, "own": p.club is not None and p.club == self.club_id,
-                "positions": p.codes() or p.codes(max(p.positions) or 1), "ca": p.ca, "pa": p.pa, "value": p.value, "release": p.release, "fee": p.fee,
+                "positions": p.codes() or p.codes(max(p.positions) or 1), "ca": p.ca, "pa": p.pa, "value": p.value, "doubt": p.doubt or ("madde" if basis == "sinirli" and not own else None), "fee": fee, "fee_basis": basis,
                 "wage": p.wage, "end": p.end, "position": position, "role": role and scoring.ROLES[role]["ad"], "role_id": role,
                 "score": rounded(score), "quality": rounded(quality)}
 
@@ -136,9 +182,14 @@ class Career:
                 if score is not None:
                     roles.append({"position": code, "role": scoring.ROLES[role]["ad"], "score": rounded(score)})
         roles.sort(key=lambda r: -r["score"])
-        quality = scoring.quality(p, p.best[2]) if p.best else None
-        return {**self.row(p), "born": p.born, "height": p.height, "foot": p.foot, "nations": [self.nations.get(n) for n in p.nations],
-                "loan_end": p.loan_end, "goalkeeper": p.rating("gk") >= COMPETENT, "attributes": dict(zip(ATTRIBUTES, p.shown)), "roles": roles,
+        quality = scoring.quality(p, p.best[0], p.best[2]) if p.best else None
+        fee, own, budget = self.price(p)[0], self.club_id is not None and self.club_id in (p.club, p.loan_from), self.budget()
+        demand = None if own else self.demand(p)
+        score, level, parts = (None, None, {}) if own else self.chance(p, fee, demand, self.wage_reference(), budget and budget["transfer"])
+        return {**self.row(p), "clauses": p.clauses, "agreed": p.agreed and {"club": self.club_name(p.agreed[0]), "date": p.agreed[1]},
+                "demand": demand, "demand_range": demand and [round(demand * k) for k in transfer.WAGE["aralik"]],
+                "chance": rounded(score), "chance_level": level, "chance_parts": {k: round(v, 2) for k, v in parts.items()}, "born": p.born, "height": p.height, "foot": p.foot, "nations": [self.nations.get(n) for n in p.nations],
+                "loan_end": p.loan_end, "goalkeeper": p.rating("gk") >= COMPETENT, "attributes": {name: value or None for name, value in zip(ATTRIBUTES, p.shown)}, "roles": roles,
                 "ratings": {code: p.rating(code) for code in POSITIONS if p.rating(code) >= 5},
                 "expected_value": self.market.expected_value(p.best[0], quality) if p.best else None,
                 "expected_wage": self.market.expected_wage(p.best[0], quality) if p.best else None}

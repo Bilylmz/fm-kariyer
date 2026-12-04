@@ -11,13 +11,14 @@ const icon = name => `<svg class="icon"><use href="#i-${name}"/></svg>`;
 
 const titles = {overview: 'Genel bakış', squad: 'Kadro', search: 'Oyuncu arama', scout: 'Akıllı scout', compare: 'Karşılaştırma', lists: 'Transfer listesi', finance: 'Finans'};
 const modes = {
-  firsat: ['Fiyat/performans', 'Kalitesine göre değeri ve maaşı en düşük oyuncular. Kadro seviyenin altındakiler, ne kadar ucuz olurlarsa olsunlar girmez.'],
-  kalite: ['En kaliteli', 'Yalnız bugünkü kalite: rol puanı ile CA. Fiyat ve potansiyel sıralamayı etkilemez.'],
-  hazir: ['Hazır transfer', 'Kadro seviyeni bugün en az 1 puan aşan, 30 yaşını (kalecide 34) geçmemiş, değeri ve maaşı bilinen oyuncular.'],
-  maliyet: ['Düşük maliyet', 'Kadro seviyendeki oyunculardan toplam maliyeti en düşük olanlar: değer ile seçtiğin süredeki maaş.'],
+  firsat: ['Fiyat/performans', 'Kalitesine göre değeri ve beklenen maaşı en düşük oyuncular. Kadro seviyenin altındakiler, ne kadar ucuz olurlarsa olsunlar girmez.'],
+  elit: ['Elit fırsatlar', 'Bütçen ve maaş sınırın içinde, üst düzey kulüplerin ilk on birinde oynayabilecek kalitedekiler; en kaliteliden başlar. Kadro seviyene bakılmaz.'],
+  kalite: ['En kaliteli', 'Yalnız bugünkü kalite: rol puanı, CA ve istikrar. Fiyat, yaş ve potansiyel sıralamayı etkilemez.'],
+  hazir: ['Hazır transfer', 'Kadro seviyeni bugün en az 1 puan aşanlar, kalite sırasıyla. Yaş sınırı yoktur; istersen aşağıdan koy.'],
+  maliyet: ['Düşük maliyet', 'Kadro seviyendeki oyunculardan toplam maliyeti en düşük olanlar: bilinen en düşük bedel ile seçtiğin süredeki tahmini maaş.'],
   potansiyel: ['Potansiyel', '23 yaş ve altında PA sırası. Kadro seviyesi aranmaz; bugün hazır olmayabilirler.'],
   genc: ['Genç yetenek', '21 yaş ve altında potansiyel, bugünkü kalite ve ucuzluk birlikte. Kadro seviyesi aranmaz.'],
-  serbest: ['Serbest', 'Kulübü olmayan oyuncular, kalite sırasıyla. Maaş istekleri bilinmez.'],
+  serbest: ['Serbest', 'Kulübü olmayan oyuncular, kalite sırasıyla. Maaşları tahmindir.'],
   sozlesme: ['Sözleşmesi biten', 'Sözleşmesi 12 ay içinde bitenler, fiyat/performans sırasıyla.']};
 const radarAxes = {
   outfield: {'Hücum': ['finishing', 'off_the_ball', 'long_shots'], 'Pas': ['passing', 'vision', 'crossing'], 'Top tekniği': ['technique', 'dribbling', 'first_touch'], 'Hız': ['pace', 'acceleration', 'agility'],
@@ -63,6 +64,8 @@ const rate = () => euro() ? state.settings.rate : 1;
 const sign = () => euro() ? '€' : '£';
 const money = n => n == null ? '—' : (n < 0 ? '-' : '') + sign() + fmt(Math.abs(n * rate()));
 const unknown = n => n == null ? '<span class="unknown" title="Kayıttan okunamadı">bilinmiyor</span>' : money(n);
+// Değer her yerde aynı gösterilir: okunamayan "bilinmiyor", güvenilmeyen soru işaretli.
+const value = p => p.free ? 'bedelsiz' : ['sozlesme', 'madde'].includes(p.doubt) ? `<span class="unknown" title="${p.doubt === 'madde' ? 'Bu değer, kulübüne açık olmayan bir serbest kalma maddesiyle sınırlı; gerçek bedel daha yüksek olabilir' : 'Sözleşme bitişi okunamadığı için bu değer doğrulanamıyor'}">${money(p.value)} ?</span>` : p.value == null ? `<span class="unknown" title="${p.doubt === 'yas' ? 'Oyun, 31 yaş üstü uzun sözleşmeli oyunculara değer yazmıyor; bedelsiz demek değildir' : 'Kayıttan okunamadı'}">bilinmiyor</span>` : money(p.value);
 const fromInput = text => text === '' ? '' : Math.round(Number(text) / rate());
 const toInput = pounds => Math.round(pounds * rate());
 
@@ -74,21 +77,25 @@ const positionsCell = p => `<td class="clip" title="${esc(p.positions.map(place)
 const clubLine = p => esc(p.club) + (p.loan ? ` · kiralık${p.loan_from ? ` (${esc(p.loan_from)})` : ''}` : '');
 const nameCell = (p, extra = '') => `<td class="player-name"><button class="link" data-player="${p.id}">${esc(p.name)}</button><small>${clubLine(p)}${extra}</small></td>`;
 const score = n => n == null ? '—' : `<span class="score">${fmt(n, 1)}</span>`;
-const abilities = p => `<td><span class="rating">${p.ca}</span></td><td><span class="rating pa">${p.pa > 0 ? p.pa : '?'}</span></td>`;
+const abilities = p => `<td><span class="rating">${p.ca || '?'}</span></td><td><span class="rating pa">${p.pa > 0 ? p.pa : '?'}</span></td>`;
 const rowTools = p => `<td class="tools"><button class="subtle" data-compare="${p.id}" title="Karşılaştırmaya ekle" aria-label="${esc(p.name)} karşılaştırmaya ekle">${icon('compare')}</button><button class="subtle" data-follow="${p.id}" title="Transfer listesine ekle" aria-label="${esc(p.name)} transfer listesine ekle">${icon('list')}</button></td>`;
 const attributeLabel = key => Object.values(options.attributes).map(group => group[key]).find(Boolean) || key;
 const attributeGroups = keeper => Object.entries(options.attributes).filter(([title]) => title !== (keeper ? 'Teknik' : 'Kalecilik'))
   .map(([title, list]) => [title, title === 'Kalecilik' ? {...list, first_touch: options.attributes.Teknik.first_touch, passing: options.attributes.Teknik.passing} : list]);
 const bar = (value, most) => `<div class="track"><i style="width:${most ? Math.max(0, Math.min(100, value / most * 100)) : 0}%"></i></div>`;
 
+const clauseNames = {genel: 'Serbest kalma bedeli', yurt_disi: 'Yurt dışına serbest kalma', yurt_ici: 'Yurt içine serbest kalma', ust_lig: 'Üst lige serbest kalma', kume_duserse: 'Küme düşerse serbest kalma', yukselemezse: 'Yükselemezse serbest kalma', kosullu: 'Koşulu okunamayan madde'};
+const chanceNames = {itibar: 'oyuncunun itibarı', kulup: 'kulübünün itibarı', lig: 'liginin itibarı', maas: 'maaşı', bedel: 'bedeli', sozlesme: 'sözleşme süresi'};
+const chanceTitle = p => `${fmt(p.chance)} / 100. ` + Object.entries(p.chance_parts || {}).map(([key, share]) => `${chanceNames[key]} ${fmt(share * 100)}`).join(', ') + '. Gelme isteği kayıtta yoktur.';
+
 function profileHtml(p) {
   const top = p.roles.slice(0, 6);
   return `<h2>${esc(p.name)}</h2><div class="detail-sub">${clubLine(p)}${p.league ? ` · ${esc(p.league)}` : ''}<br>${fmt(p.age)} yaş · ${esc(p.nations.filter(Boolean).join(', ') || 'uyruk bilinmiyor')}<br>${esc(p.positions.map(place).join(', '))}</div>
-<div class="blocks"><div><div class="block ca">${p.ca}</div>CA</div><div><div class="block pa">${p.pa > 0 ? p.pa : '?'}</div>PA</div></div>
+<div class="blocks"><div><div class="block ca">${p.ca || '?'}</div>CA</div><div><div class="block pa">${p.pa > 0 ? p.pa : '?'}</div>PA</div></div>
 <div class="actions"><button class="primary" data-compare="${p.id}">Karşılaştır</button><button data-follow="${p.id}">Listeye ekle</button>${p.own ? `<button data-replace="${p.id}">Yerine daha iyisini bul</button>` : `<button data-cost="${p.id}">Maliyetini hesapla</button>`}</div>
-<dl class="facts"><dt>Transfer değeri</dt><dd>${p.free ? 'bedelsiz' : unknown(p.value)}</dd><dt title="Aynı mevki grubunda bu kalitedeki oyuncuların ortancası">Benzerlerinin değeri</dt><dd>${money(p.expected_value)}</dd>${p.release ? `<dt>Serbest kalma bedeli</dt><dd>${money(p.release)}</dd>` : ''}<dt>Kulübün isteyeceği bedel</dt><dd>${unknown(null)}</dd><dt>Gelme isteği</dt><dd>${unknown(null)}</dd><dt>Maaş / hafta</dt><dd>${unknown(p.wage)}</dd><dt>Sözleşme sonu</dt><dd>${p.end ? day(p.end) : p.free ? 'yok' : unknown(null)}</dd>${p.loan_end ? `<dt>Kiralık bitişi</dt><dd>${day(p.loan_end)}</dd>` : ''}<dt>Ayak</dt><dd>${{left: 'sol', right: 'sağ', both: 'iki ayak'}[p.foot]}</dd><dt>Boy</dt><dd>${p.height ? p.height + ' cm' : '—'}</dd></dl>
+<dl class="facts"><dt>Transfer değeri</dt><dd>${value(p)}</dd><dt title="Aynı mevki grubunda bu kalitedeki oyuncuların ortancası">Benzerlerinin değeri</dt><dd>${money(p.expected_value)}</dd>${p.clauses.map(([kind, amount]) => `<dt title="Serbest kalma maddesi">${clauseNames[kind]}</dt><dd>${money(amount)}</dd>`).join('')}<dt>Kulübün isteyeceği bedel</dt><dd>${unknown(null)}</dd>${p.chance_level ? `<dt title="${esc(chanceTitle(p))}">Gelme olasılığı (tahmin)</dt><dd>${p.chance_level}</dd>` : ''}<dt>Bugünkü maaşı / hafta</dt><dd>${unknown(p.wage)}</dd>${p.demand && !p.own ? `<dt title="Kayıttaki yeni sözleşmelerden hesaplanır; kesin değildir">Yeni maaşı (tahmin)</dt><dd>≈ ${money(p.demand)}<br><small>${money(p.demand_range[0])} – ${money(p.demand_range[1])}</small></dd>` : ''}<dt>Sözleşme sonu</dt><dd>${p.end ? day(p.end) : p.free ? 'yok' : unknown(null)}</dd>${p.loan_end ? `<dt>Kiralık bitişi</dt><dd>${day(p.loan_end)}</dd>` : ''}${p.agreed ? `<dt>Anlaştığı kulüp</dt><dd>${esc(p.agreed.club || 'okunamadı')}<br><small>${day(p.agreed.date)}</small></dd>` : ''}<dt>Ayak</dt><dd>${{left: 'sol', right: 'sağ', both: 'iki ayak'}[p.foot]}</dd><dt>Boy</dt><dd>${p.height ? p.height + ' cm' : '—'}</dd></dl>
 <h3 class="group" title="FM Kariyer'in hesabı; Football Manager'ın resmî puanı değildir">Rol puanları</h3>${top.map(r => `<div class="attribute"><span>${esc(r.role)} <small>${short(r.position)}</small></span>${bar(r.score, 100)}<b>${fmt(r.score)}</b></div>`).join('')}
-${attributeGroups(p.goalkeeper).map(([title, list]) => `<h3 class="group">${title}</h3>${Object.entries(list).map(([key, label]) => `<div class="attribute"><span>${label}</span>${bar(p.attributes[key], 20)}<b>${p.attributes[key]}</b></div>`).join('')}`).join('')}`;
+${attributeGroups(p.goalkeeper).map(([title, list]) => `<h3 class="group">${title}</h3>${Object.entries(list).map(([key, label]) => `<div class="attribute"><span>${label}</span>${bar(p.attributes[key], 20)}<b>${p.attributes[key] ?? '?'}</b></div>`).join('')}`).join('')}`;
 }
 
 const openPlayer = guard(async id => {
@@ -109,6 +116,7 @@ const openPlayer = guard(async id => {
 function setView(next) {
   const list = v => ['squad', 'search'].includes(v);
   if (list(view) && next !== view) tables[view].form = readForm($('filters'));
+  if (next !== view) document.querySelector('main').scrollTop = 0;
   view = next;
   all('nav button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('active', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   $('pageTitle').textContent = titles[view];
@@ -175,6 +183,7 @@ function newCareer() {
   $('filters').reset();
   $('moreFilters').open = false;
   $('costForm').reset();
+  $('costPlayer').innerHTML = '';
   if ($('profile').open) $('profile').close();
   squadOptions();
   resetScout();
@@ -242,7 +251,7 @@ const fetchRows = guard(async () => {
   const result = await newest('rows', '/api/players?' + new URLSearchParams({...values, page: table.page}));
   if (!result) return;
   table.page = result.page;
-  $('rows').innerHTML = result.rows.map(p => `<tr data-id="${p.id}">${nameCell(p)}<td class="num">${fmt(p.age)}</td>${positionsCell(p)}<td title="${esc(p.role || '')} · ${esc(place(p.position))}">${score(p.score)}</td>${abilities(p)}<td class="num">${p.free ? 'bedelsiz' : money(p.value)}</td><td class="num">${money(p.wage)}</td><td>${day(p.end)}</td></tr>`).join('');
+  $('rows').innerHTML = result.rows.map(p => `<tr data-id="${p.id}">${nameCell(p)}<td class="num">${fmt(p.age)}</td>${positionsCell(p)}<td title="${esc(p.role || '')} · ${esc(place(p.position))}">${score(p.score)}</td>${abilities(p)}<td class="num">${value(p)}</td><td class="num">${money(p.wage)}</td><td>${day(p.end)}</td></tr>`).join('');
   $('empty').classList.toggle('hidden', result.total > 0);
   $('empty').innerHTML = view === 'squad' && !state.club ? `${mascot}<strong>Önce kulübünü seç</strong>Bu kayıtta birden fazla kulüp yönetiliyor; sağ üstten birini seç.` : `${mascot}<strong>Bu filtrelerle oyuncu bulunamadı</strong>Aramayı veya sınırları değiştirebilirsin.`;
   $('resultCount').textContent = `${fmt(result.total)} oyuncu`;
@@ -285,7 +294,7 @@ function showAnalysis(a, b = state.budget, ages = state.squad.map(p => p.age).fi
   $('stats').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
   $('formation').innerHTML = a.formations.map(f => `<option value="${esc(f.id)}" ${f.id === a.formation ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   const detail = a.formations.find(f => f.id === a.formation).detail;
-  $('formationNote').textContent = (detail ? `Kayıttaki taktik: ${detail}. Rolü okunamayan mevkilerde oyuncunun en iyi rolü alınır. ` : '') + 'Kalite, rol puanı ile CA’nın ortalamasıdır.';
+  $('formationNote').textContent = (detail ? `Kayıttaki taktik: ${detail}. Rolü okunamayan mevkilerde oyuncunun en iyi rolü alınır. ` : '') + 'Kalite; rol puanı, CA ve istikrardan hesaplanır.';
   const cell = c => c ? `<td class="player-name"><button class="link" data-player="${c.id}">${esc(c.name)}</button><small>${fmt(c.age)} yaş${c.loan ? ' · kiralık' : ''}${c.expiring ? ` · sözleşme ${day(c.end)}` : ''}</small></td><td class="num" title="${esc(c.role)}">${fmt(c.quality, 1)}</td>` : '<td class="unknown">oyuncu yok</td><td></td>';
   $('eleven').innerHTML = a.slots.map((s, i) => `<tr><td>${place(s.position)}</td><td><select class="small" data-role="${i}" aria-label="${place(s.position)} rolü"><option value="">En iyi rol</option>${Object.entries(options.positions[s.position].roles).map(([key, label]) => `<option value="${key}" ${key === s.role ? 'selected' : ''}>${label}</option>`).join('')}</select></td>${cell(s.first)}${cell(s.second)}<td class="num ${s.gap >= 8 ? 'loss' : ''}">${fmt(s.gap, 1)}</td></tr>`).join('');
   const most = Math.max(...a.ages.map(x => x.count)), wages = a.wages.groups[0]?.wage;
@@ -328,6 +337,7 @@ const renderScout = guard(async () => {
   all('.replace-only').forEach(e => e.classList.toggle('hidden', !id));
   all('.scout-only, [data-export=scout]').forEach(e => e.classList.toggle('hidden', Boolean(id)));
   all('[data-mode]').forEach(b => { b.classList.toggle('active', b.dataset.mode === scoutMode); b.setAttribute('aria-pressed', b.dataset.mode === scoutMode); });
+  $('scoutForm').elements.min_quality.placeholder = scoutMode === 'elit' ? 'Üst düzey kulüp' : 'Kadro seviyen';
   $('modeNote').textContent = id ? 'Aynı mevki ve rolde bugün daha iyi olanlar. Potansiyeli yüksek ama bugün daha iyi olmayanlar ayrı listededir.' : modes[scoutMode][1];
   if (id) return renderReplacements(id);
   $('current').innerHTML = '';
@@ -336,9 +346,9 @@ const renderScout = guard(async () => {
   scoutPage = r.page;
   $('scoutTitle').textContent = r.title;
   $('scoutCount').textContent = `${fmt(r.total)} oyuncu`;
-  const needed = r.floor != null && r.automatic ? ` İstenen en düşük kalite ${fmt(r.floor, 1)}: bu mevkide kadronun bugünkü seviyesi.` : '';
-  $('modeNote').textContent += needed + (r.unknown ? ` Değeri ya da maaşı bilinmeyen ${fmt(r.unknown)} oyuncu sınırlarla karşılaştırılamadığı için dışarıda.` : '');
-  $('scoutResults').innerHTML = r.total ? scoutTable(r.rows, r.page * r.size) : `<div class="empty">${mascot}<strong>Bu koşullarda oyuncu yok</strong>Bütçeyi, maaşı ya da en az kaliteyi değiştirmeyi dene.</div>`;
+  const needed = r.relaxed ? ` Bu sınırlarla üst düzey seviyeyi (${fmt(r.floor, 1)}) geçen yok; en yakın olanlar gösteriliyor.` : r.floor != null && r.automatic ? ` İstenen en düşük kalite ${fmt(r.floor, 1)}: ${r.mode === 'elit' ? 'en itibarlı 30 kulübün on birlerinin alt çeyreği' : 'bu mevkide kadronun bugünkü seviyesi'}.` : '';
+  $('modeNote').textContent += needed + leftOut(r);
+  $('scoutResults').innerHTML = (r.total ? scoutTable(r.rows, r.page * r.size) : `<div class="empty">${mascot}<strong>Bu koşullarda bedeli doğrulanan oyuncu yok</strong>Bütçeyi, maaşı, en az kaliteyi ya da gelme olasılığını değiştirmeyi dene.</div>`) + (r.page ? '' : uncertain(r));
   $('scoutResults').scrollTop = 0;
   const pages = Math.max(1, Math.ceil(r.total / r.size));
   $('scoutPager').classList.toggle('hidden', pages < 2);
@@ -347,9 +357,13 @@ const renderScout = guard(async () => {
   all('[data-scout-page]').forEach(b => { b.disabled = b.dataset.scoutPage < 0 ? !r.page : r.page + 1 >= pages; });
 });
 
+// Elenen adaylar sessizce kaybolmaz: kaç kişinin neden gizlendiği yazılır.
+const leftOut = r => (r.hidden ? ` Gelme olasılığı düşük görünen ${fmt(r.hidden)} oyuncu gizli; “Gelme olasılığı” alanından gösterebilirsin.` : '') + (r.agreed ? ` Başka kulüple anlaşmış ${fmt(r.agreed)} oyuncu çıkarıldı.` : '');
+const uncertain = (r, extra) => r.uncertain_total ? `<h3 class="group inset">Kaliteli ama bedeli doğrulanamayan ${fmt(r.uncertain_total)} oyuncu</h3><p class="note inset">Bunlar bedelsiz ya da bütçene uygun demek değildir; fiyatı oyunda kontrol et. Kalite sırasıyla${r.uncertain_total > r.uncertain.length ? ` ilk ${r.uncertain.length}` : ''}.</p>${scoutTable(r.uncertain, 0, extra)}` : '';
+
 function scoutTable(rows, start = 0, extra = null) {
   const years = $('scoutForm').elements.years.value;
-  return `<table class="pairs"><thead><tr><th>Oyuncu</th><th class="num">Yaş</th><th>Mevki ve rol</th><th title="Rol puanı ile CA'nın ortalaması, 0–100">Kalite</th><th>CA</th><th>PA</th><th class="num">Değer</th><th class="num">Maaş</th><th>Sözleşme</th><th class="num" title="Değer ile ${years} yıllık bugünkü maaş. Serbest oyuncuda maaş, benzerlerinin ortancasıdır.">${years} yıl maliyet*</th><th title="Fiyat/performans, 0–100">F/P</th><th></th></tr></thead>${rows.map((p, i) => `<tbody><tr>${nameCell(p, p.league ? ` · ${esc(p.league)}` : p.country ? ` · ${esc(p.country)}` : '')}<td class="num">${fmt(p.age)}</td><td class="clip" title="${esc(place(p.position))} · ${esc(p.role)}">${short(p.position)} · ${esc(p.role)}</td><td title="Rol puanı ${fmt(p.score, 1)}">${score(p.quality)}</td>${abilities(p)}<td class="num">${p.free ? 'bedelsiz' : unknown(p.value)}</td><td class="num">${unknown(p.wage)}</td><td>${day(p.end)}</td><td class="num">${p.cost == null ? '—' : (p.cost_estimated ? '≈ ' : '') + money(p.cost)}</td><td>${p.opportunity ? `<span class="score deal">${fmt(p.opportunity)}</span>` : '<span class="unknown" title="Bugünkü kalitesi istenen seviyenin çok altında">—</span>'}</td>${rowTools(p)}</tr><tr class="why"><td colspan="12"><span>${start + i + 1}.</span> ${esc(p.reason)}${extra ? extra(p) : ''}</td></tr></tbody>`).join('')}</table>`;
+  return `<table class="pairs"><thead><tr><th>Oyuncu</th><th class="num">Yaş</th><th>Mevki ve rol</th><th title="Rol puanı, CA ve istikrar, 0–100">Kalite</th><th>CA</th><th>PA</th><th class="num">Değer</th><th class="num" title="Altta: senin kulübünde isteyeceği maaş tahmini">Maaş</th><th>Sözleşme</th><th class="num" title="Bilinen en düşük bedel ile ${years} yıllık tahmini yeni maaş; pay yazdıysan içindedir. Kulüp daha fazlasını isteyebilir.">${years} yıl maliyet*</th><th title="Fiyat/performans, 0–100">F/P</th><th></th></tr></thead>${rows.map((p, i) => `<tbody><tr>${nameCell(p, p.league ? ` · ${esc(p.league)}` : p.country ? ` · ${esc(p.country)}` : '')}<td class="num">${fmt(p.age)}</td><td class="clip" title="${esc(place(p.position))} · ${esc(p.role)}">${short(p.position)} · ${esc(p.role)}</td><td title="Rol puanı ${fmt(p.score, 1)}">${score(p.quality)}</td>${abilities(p)}<td class="num">${value(p)}${p.fee_basis === 'madde' ? `<small title="Serbest kalma maddesi">madde ${money(p.fee)}</small>` : ''}</td><td class="num">${unknown(p.wage)}${p.demand == null ? '' : `<small title="Tahmini yeni maaş">yeni ≈ ${money(p.demand)}</small>`}</td><td>${day(p.end)}</td><td class="num">${p.cost == null ? '—' : '≈ ' + money(p.cost)}</td><td>${p.opportunity ? `<span class="score deal">${fmt(p.opportunity)}</span>` : `<span class="unknown" title="${p.fee == null ? 'Bedeli bilinmeyene fiyat/performans puanı verilmez' : 'Bugünkü kalitesi istenen seviyenin çok altında'}">—</span>`}</td>${rowTools(p)}</tr><tr class="why"><td colspan="12"><span>${start + i + 1}.</span> ${p.chance_level ? `<i class="chance" data-level="${p.chance_level}" title="Gelme olasılığı tahmini: ${fmt(p.chance)} / 100">Gelme: ${p.chance_level}</i> ` : ''}${esc(p.reason)}${extra ? extra(p) : ''}</td></tr></tbody>`).join('')}</table>`;
 }
 
 const renderReplacements = guard(async id => {
@@ -360,12 +374,12 @@ const renderReplacements = guard(async id => {
   const c = r.current;
   $('scoutTitle').textContent = `${c.name} yerine`;
   $('scoutCount').textContent = `${fmt(r.total)} daha iyi oyuncu`;
-  $('modeNote').textContent += r.unknown ? ` Değeri ya da maaşı bilinmeyen ${fmt(r.unknown)} oyuncu dışarıda.` : '';
+  $('modeNote').textContent += leftOut(r);
   $('current').innerHTML = `<dl class="stats strip"><div><dt>Karşılaştırılan rol</dt><dd>${short(c.position)} · ${esc(c.role)}</dd></div><div><dt>${esc(c.name)} rol puanı</dt><dd>${fmt(c.score, 1)}</dd></div><div><dt>Kalitesi</dt><dd>${fmt(c.quality, 1)}</dd></div><div><dt>CA / PA</dt><dd>${c.ca} / ${c.pa}</dd></div><div><dt>Maaşı / hafta</dt><dd>${money(c.wage)}</dd></div></dl>`;
   const differences = list => list.map(([key, n]) => `${attributeLabel(key)} ${signed(n)}`).join(', ');
-  const extra = p => `<br>${p.better.length ? `<b class="gain">İyi: ${differences(p.better)}</b> ` : ''}${p.worse.length ? `<b class="loss">Kötü: ${differences(p.worse)}</b> ` : ''}${p.wage_change != null ? `Maaş farkı ${signed(p.wage_change, money)} / hafta.` : ''}`;
+  const extra = p => `<br>${p.better.length ? `<b class="gain">İyi: ${differences(p.better)}</b> ` : ''}${p.worse.length ? `<b class="loss">Kötü: ${differences(p.worse)}</b> ` : ''}${p.wage_change != null ? `Beklenen maaş farkı ${signed(p.wage_change, money)} / hafta.` : ''}`;
   $('scoutResults').innerHTML = `<h3 class="group inset">Hazır transfer: bugün daha iyi</h3>${r.ready.length ? scoutTable(r.ready, 0, extra) : '<p class="note inset">Bu bütçe ve sınırlarla daha iyi bir oyuncu bulunamadı.</p>'}
-<h3 class="group inset">Gelecek yatırımı: bugün daha iyi değil, potansiyeli yüksek</h3>${r.future.length ? scoutTable(r.future, 0, extra) : '<p class="note inset">Uygun genç oyuncu yok.</p>'}`;
+<h3 class="group inset">Gelecek yatırımı: bugün daha iyi değil, potansiyeli yüksek</h3>${r.future.length ? scoutTable(r.future, 0, extra) : '<p class="note inset">Uygun genç oyuncu yok.</p>'}${uncertain(r, extra)}`;
   $('scoutRange').textContent = r.total > r.ready.length ? `İlk ${r.ready.length} oyuncu gösteriliyor.` : '';
   $('scoutPager').classList.add('hidden');
 });
@@ -402,8 +416,8 @@ const renderCompare = guard(async () => {
   const keepers = players.every(p => p.goalkeeper);
   const roleScore = (p, r) => p.roles.find(x => x.position === r.position && x.role === r.role)?.score;
   $('compareResults').innerHTML = `${$('radar').checked ? radar(players, keepers) : ''}<div class="table-wrap"><table class="compare"><thead><tr><th></th>${players.map((p, i) => `<th><i class="dot" style="background:${seriesColors[i]}"></i><button class="link" data-player="${p.id}">${esc(p.name)}</button><button class="subtle" data-drop="${p.id}" aria-label="${esc(p.name)} karşılaştırmadan çıkar">${icon('close')}</button><small>${clubLine(p)}</small></th>`).join('')}</tr></thead><tbody>
-${group('Genel')}${row('Mevki', p => p.positions.slice(0, 3).map(short).join(' / '), esc, 0)}${row('Yaş', p => p.age, fmt, 0)}${row('CA', p => p.ca)}${row('PA', p => p.pa)}${row('Kalite', p => p.quality, v => fmt(v, 1), 1, 'En iyi rolündeki puanı ile CA’nın ortalaması')}
-${row('Transfer değeri', p => p.value, unknown, -1)}${row('Maaş / hafta', p => p.wage, unknown, -1)}${row('Sözleşme sonu', p => p.end, day, 0)}${row('Ayak', p => ({left: 'sol', right: 'sağ', both: 'iki ayak'}[p.foot]), esc, 0)}
+${group('Genel')}${row('Mevki', p => p.positions.slice(0, 3).map(short).join(' / '), esc, 0)}${row('Yaş', p => p.age, fmt, 0)}${row('CA', p => p.ca)}${row('PA', p => p.pa)}${row('Kalite', p => p.quality, v => fmt(v, 1), 1, 'En iyi rolündeki puanı, CA’sı ve istikrarı')}
+${row('Transfer değeri', p => p.doubt ? null : p.value, unknown, -1)}${row('Bugünkü maaş / hafta', p => p.wage, unknown, -1)}${row('Yeni maaş (tahmin)', p => p.own ? null : p.demand, n => n == null ? '—' : '≈ ' + money(n), 0)}${row('Gelme olasılığı (tahmin)', p => p.chance_level, v => v || '—', 0)}${row('Sözleşme sonu', p => p.end, day, 0)}${row('Ayak', p => ({left: 'sol', right: 'sağ', both: 'iki ayak'}[p.foot]), esc, 0)}
 ${group(`Rol puanları (${esc(base.name)} rolleri)`)}${base.roles.slice(0, 5).map(r => row(`${short(r.position)} · ${esc(r.role)}`, p => roleScore(p, r), v => v == null ? '<span class="unknown" title="Bu mevkide oynayamıyor">—</span>' : fmt(v, 1))).join('')}
 ${attributeGroups(keepers).map(([title, list]) => group(title) + Object.entries(list).map(([key, label]) => row(label, p => p.attributes[key], fmt, ['eccentricity', 'punching'].includes(key) ? 0 : 1)).join('')).join('')}</tbody></table></div>${many ? `<p class="note inset">Renkler ${esc(base.name)} ile karşılaştırmadır: yeşil daha iyi, kırmızı daha kötü. Değer ve maaşta düşük olan iyidir.</p>` : ''}`;
 });
@@ -412,7 +426,7 @@ function radar(players, keepers) {
   const axes = Object.entries(radarAxes[keepers ? 'keeper' : 'outfield']), c = 150, r = 108;
   const point = (i, value) => { const angle = i / axes.length * 2 * Math.PI - Math.PI / 2; return [c + Math.cos(angle) * r * value / 20, c + Math.sin(angle) * r * value / 20]; };
   const ring = value => axes.map((_, i) => point(i, value).map(n => n.toFixed(1)).join(',')).join(' ');
-  const mean = (p, keys) => keys.reduce((sum, key) => sum + p.attributes[key], 0) / keys.length;
+  const mean = (p, keys) => { const known = keys.map(key => p.attributes[key]).filter(v => v != null); return known.length ? known.reduce((a, b) => a + b) / known.length : 0; };
   return `<div class="radar"><svg viewBox="-50 0 400 300" role="img" aria-label="Özellik gruplarının ortalaması, 1–20">${[5, 10, 15, 20].map(v => `<polygon class="ring" points="${ring(v)}"/>`).join('')}${axes.map(([label], i) => { const [x, y] = point(i, 23); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${Math.abs(x - c) < 5 ? 'middle' : x > c ? 'start' : 'end'}">${label}</text>`; }).join('')}
 ${players.map((p, n) => `<polygon points="${axes.map(([, keys], i) => point(i, mean(p, keys)).map(x => x.toFixed(1)).join(',')).join(' ')}" style="stroke:${seriesColors[n]};fill:${seriesColors[n]}"/>`).join('')}</svg><div class="legend">${players.map((p, n) => `<span><i class="dot" style="background:${seriesColors[n]}"></i>${esc(p.name)}</span>`).join('')}<small>Her köşe, ilgili özelliklerin 1–20 ortalamasıdır.</small></div></div>`;
 }
@@ -447,7 +461,7 @@ function showLists(r) {
   const tail = item => `<td><select class="small" data-priority="${item.key}" aria-label="Öncelik">${[[1, 'Yüksek'], [2, 'Orta'], [3, 'Düşük']].map(([v, label]) => `<option value="${v}" ${v === item.priority ? 'selected' : ''}>${label}</option>`).join('')}</select></td><td><input class="small note-input" data-note="${item.key}" maxlength="2000" value="${esc(item.note)}" placeholder="Not ekle" aria-label="${esc(item.name)} notu"></td><td class="tools">${item.player ? `<button class="subtle" data-compare="${item.player.id}" title="Karşılaştırmaya ekle" aria-label="${esc(item.name)} karşılaştırmaya ekle">${icon('compare')}</button>` : ''}<button class="subtle" data-remove="${item.key}" title="Listeden çıkar" aria-label="${esc(item.name)} listeden çıkar">${icon('close')}</button></td>`;
   $('listRows').innerHTML = items.length ? `<table><thead><tr><th>Oyuncu</th><th class="num">Yaş</th><th class="num">CA</th><th class="num">PA</th><th>Kalite</th><th class="num">Değer</th><th class="num">Maaş</th><th>Sözleşme</th><th>Öncelik</th><th>Not</th><th></th></tr></thead>${[...groups].map(([title, rows]) => `<tbody><tr class="part"><th colspan="11">${esc(title)}</th></tr>${rows.map(item => {
     const p = item.player;
-    return p ? `<tr>${nameCell(p)}<td class="num">${fmt(p.age)}</td><td class="num">${p.ca}${change(item, 'ca')}</td><td class="num">${p.pa}${change(item, 'pa')}</td><td>${score(p.quality)}</td><td class="num">${p.free ? 'bedelsiz' : money(p.value)}${change(item, 'value', money, -1)}</td><td class="num">${money(p.wage)}${change(item, 'wage', money, -1)}</td><td>${day(p.end)}</td>${tail(item)}</tr>`
+    return p ? `<tr>${nameCell(p)}<td class="num">${fmt(p.age)}</td><td class="num">${p.ca}${change(item, 'ca')}</td><td class="num">${p.pa}${change(item, 'pa')}</td><td>${score(p.quality)}</td><td class="num">${value(p)}${change(item, 'value', money, -1)}</td><td class="num">${money(p.wage)}${change(item, 'wage', money, -1)}</td><td>${day(p.end)}</td>${tail(item)}</tr>`
       : `<tr><td class="player-name">${esc(item.name)}<small>futbolu bırakmış ya da kayıttan çıkmış olabilir</small></td><td></td><td class="num">${item.last.ca}</td><td class="num">${item.last.pa}</td><td></td><td class="num">${money(item.last.value)}</td><td class="num">${money(item.last.wage)}</td><td><small>${day(item.last.date)} bilgisi</small></td>${tail(item)}</tr>`;
   }).join('')}</tbody>`).join('')}</table>` : `<div class="empty">${mascot}<strong>Bu liste boş</strong>Aramada, scout’ta ya da oyuncu profilinde “Listeye ekle” ile doldurabilirsin.</div>`;
 }
@@ -502,9 +516,10 @@ const costOf = guard(async id => {
   const p = await api('/api/player?id=' + id), form = $('costForm').elements;
   if ($('profile').open) $('profile').close();
   form.fee.value = p.fee == null ? '' : toInput(p.fee);
-  form.wage.value = p.wage == null ? '' : toInput(p.wage);
+  form.wage.value = p.demand == null ? '' : toInput(p.demand);
+  $('costPlayer').innerHTML = `<b>${esc(p.name)}</b> · değeri ${value(p)} · bugünkü maaşı ${unknown(p.wage)} / hafta${p.demand == null ? '' : ` · yeni maaş tahmini ${money(p.demand_range[0])} – ${money(p.demand_range[1])}`}. Kulübün isteyeceği bedel ve oyuncunun maaş isteği kayıtta yoktur; öğrenince kutulara yaz.`;
   setView('finance');
-  toast(`${p.name}: ${p.fee == null ? 'değeri bilinmiyor, bedeli sen yaz' : 'bedel yerine piyasa değeri yazıldı; kulübün istediğini öğrenince değiştir'}.`);
+  toast(`${p.name}: ${p.fee == null ? 'bedeli doğrulanamıyor, sen yaz' : p.fee_basis === 'madde' ? 'bedel olarak serbest kalma maddesi yazıldı' : 'bedel yerine piyasa değeri yazıldı; kulübün istediğini öğrenince değiştir'}.`);
 });
 
 // --- Dışa aktarma ---------------------------------------------------------------------------------------

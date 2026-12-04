@@ -23,23 +23,20 @@ def normalize(value):
 
 
 class Player:
+    """Bazı alanlar:
+    doubt    değerin neden güvenilir olmadığı: "yas" (oyun değer yerine sabit bir yer tutucu yazmış), "yok" ya da "sozlesme" (bitişi okunamadı); güvenilirse None
+             (bize kapalı bir maddeyle sınırlı değerler kulübe göre değişir: transfer.price)
+    clauses  ((tür, tutar), …) serbest kalma maddeleri; türler core/reader.py içinde
+    agreed   (kulüp, tarih): ileri tarihli, başka bir kulüple imzalanmış sözleşme
+    """
+
     __slots__ = ("id", "unique_id", "name", "search", "born", "age", "nations", "height", "ca", "pa", "reputation", "club", "free", "slot",
-                 "loan", "loan_from", "loan_end", "positions", "raw", "shown", "left", "right", "value", "wage", "end", "release", "best")
+                 "loan", "loan_from", "loan_end", "positions", "raw", "shown", "left", "right", "value", "doubt", "wage", "start", "end", "clauses", "agreed", "best")
 
     def __init__(self, best=None, **values):
         self.best = best  # (mevki, rol, puan): oyuncunun en iyi mevkisindeki en iyi rolü
         for key, value in values.items():
             setattr(self, key, value)
-
-    def __reduce__(self):
-        return _restore, tuple(getattr(self, key) for key in self.__slots__)
-
-    @property
-    def fee(self):
-        """Bilinen en düşük bedel: piyasa değeri ya da daha düşükse koşulsuz serbest kalma bedeli. Kulübün isteyeceği fiyat değildir."""
-        if self.release is not None and (self.value is None or self.release < self.value):
-            return self.release
-        return self.value
 
     @property
     def foot(self):
@@ -52,10 +49,3 @@ class Player:
         """Mevki kodları, en iyi oynadığından başlayarak."""
         found = [(-rating, i) for i, rating in enumerate(self.positions) if least <= rating <= most]
         return [POSITIONS[i] for _, i in sorted(found)]
-
-
-def _restore(*values):
-    player = Player.__new__(Player)
-    for key, value in zip(Player.__slots__, values):
-        setattr(player, key, value)
-    return player

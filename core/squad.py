@@ -84,7 +84,7 @@ def rate(player, position, role):
         score = scoring.role_score(player, position, role)
     else:
         role, score = scoring.best_at(player, position)
-    return role, score, scoring.quality(player, score)
+    return role, score, scoring.quality(player, position, score)
 
 
 def pick(players, slots):

@@ -104,7 +104,9 @@
 <label>Uyruk<select name="nation" data-nations></select></label>
 <label class="replace-only">Sıralama<select name="order"><option value="firsat">Fiyat/performans</option><option value="kalite">Kalite</option><option value="maliyet">Toplam maliyet</option></select></label>
 <label>Maliyet süresi<select name="years"><option value="1">1 yıl</option><option value="2">2 yıl</option><option value="3" selected>3 yıl</option><option value="4">4 yıl</option><option value="5">5 yıl</option></select></label>
-<label class="check"><input type="checkbox" name="realistic" value="1" checked><span title="Kadronun en tanınmış oyuncusundan çok daha ünlü oyuncuları gizler. Bu bir tahmindir; gelme isteği kayıtta yoktur.">Yalnız gelmesi olası oyuncular (tahmin)</span></label>
+<label title="Oyuncunun, kulübünün ve liginin itibarı, beklenen maaşı, bedeli ve sözleşme süresinden hesaplanır; gelme isteği kayıtta yoktur.">Gelme olasılığı (tahmin)<select name="chance"><option value="olasi">Çok düşükleri gizle</option><option value="yuksek">Orta ve yüksek</option><option value="">Hepsini göster</option></select></label>
+<label title="Kulüpler çoğu zaman piyasa değerinden fazlasını ister. Yazdığın yüzde bedele eklenir; bütçe ve maliyet ona göre hesaplanır.">Bedele pay (%)<input name="fee_extra" type="number" min="0" max="500" placeholder="0"></label>
+<label title="Tahmini yeni maaşa eklenecek yüzde; maaş sınırı ve maliyet ona göre hesaplanır.">Maaş tahminine pay (%)<input name="wage_extra" type="number" min="0" max="500" placeholder="0"></label>
 <button type="button" id="clearScout">Temizle</button>
 </div></form>
 <div id="current"></div>
@@ -131,10 +133,10 @@
 <form class="panel" id="costForm"><div class="section-head"><h2>Transfer maliyeti</h2><small>Tahmin</small></div>
 <div class="filter-grid">
 <label><span>Bonservis (<span class="unit"></span>)</span><input name="fee" type="number" min="0" placeholder="0"></label>
-<label><span>Haftalık maaş (<span class="unit"></span>)</span><input name="wage" type="number" min="0" placeholder="0"></label>
+<label><span>Yeni haftalık maaş (<span class="unit"></span>)</span><input name="wage" type="number" min="0" placeholder="0"></label>
 <label>Sözleşme (yıl)<input name="years" type="number" min="1" max="6" value="3"></label>
 <label><span>İmza ve menajer ücreti (<span class="unit"></span>)</span><input name="other" type="number" min="0" placeholder="0"></label>
-</div><div id="costResult"></div></form>
+</div><p class="note inset" id="costPlayer"></p><div id="costResult"></div></form>
 <div class="panel"><div class="section-head"><h2>Yıllık maaş maliyeti</h2><small id="wageTotal"></small></div><div class="table-wrap short"><table><thead><tr><th>Oyuncu</th><th class="num">Haftalık</th><th class="num">Yıllık</th><th>Sözleşme</th></tr></thead><tbody id="wageRows"></tbody></table></div></div>
 </div>
 <div class="panel"><div class="section-head"><h2>Yıllara göre</h2><span class="export" data-export="finance"></span></div><div class="table-wrap"><table><thead><tr><th>Yıl</th><th class="num">Gelir</th><th class="num">Gider</th><th class="num">Net</th><th class="num">Transfer bütçesi</th><th class="num">Maaş bütçesi / hafta</th><th class="num">Maaş yükü / hafta</th><th class="num">Kasa</th></tr></thead><tbody id="financeRows"></tbody></table></div></div>

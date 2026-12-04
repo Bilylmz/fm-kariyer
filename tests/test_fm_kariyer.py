@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import app
-from core import export, scoring, scout, squad, store
+from core import export, kayit, scoring, scout, squad, store, transfer
 from core.career import Career, InputError, SORTS
 from core.model import ATTRIBUTES, POSITIONS, Player, normalize
 
@@ -40,8 +40,11 @@ def player(uid, position="mc", level=60, **changes):
     values = dict(
         id=uid, unique_id=uid + 10_000_000, name=f"Oyuncu {uid}", born=date(2002, 1, 1) + timedelta(days=uid % 900), age=25, nations=(1,), height=180, ca=level * 2, pa=level * 2,
         reputation=5000, club=2, free=False, slot=0, loan=False, loan_from=None, loan_end=None, positions=bytes(20 if p == position else 1 for p in POSITIONS),
-        raw=bytes([level] * len(ATTRIBUTES)), shown=bytes([max(1, round(level / 5))] * len(ATTRIBUTES)), left=5, right=20, value=round(price), wage=round(price / 500), end=date(2031, 6, 30), release=None)
+        raw=bytes([level] * len(ATTRIBUTES)), shown=bytes([max(1, round(level / 5))] * len(ATTRIBUTES)), left=5, right=20, value=round(price), wage=round(price / 500), doubt=None,
+        start=date(2025, 7, 1), end=date(2031, 6, 30), clauses=(), agreed=None)
     values.update(changes)
+    if values["value"] is None:
+        values["doubt"] = values["doubt"] or "yok"
     values.setdefault("search", normalize(values["name"]))
     result = Player(**values)
     result.best = scoring.best_role(result)
@@ -119,7 +122,7 @@ class Scores(unittest.TestCase):
 
     def test_potential_does_not_change_quality(self):
         a, b = player(1, "mc", 60, pa=120), player(2, "mc", 60, pa=200)
-        self.assertEqual(scoring.quality(a, a.best[2]), scoring.quality(b, b.best[2]))
+        self.assertEqual(scoring.quality(a, *a.best[::2]), scoring.quality(b, *b.best[::2]))
 
 
 class Scouting(unittest.TestCase):
@@ -136,14 +139,78 @@ class Scouting(unittest.TestCase):
         self.assertIn("ortanca", first["reason"])
 
     def test_budget_wage_and_unknown_prices(self):
-        c = career([player(70_000, "dc", 80, value=None, wage=100), player(70_001, "dc", 80, value=1000, wage=None)])
+        c = career([player(70_000, "dc", 80, value=None, doubt="yas", wage=100), player(70_001, "dc", 80, value=1000, wage=None), player(70_002, "dc", 80, value=10, doubt="sozlesme", end=None, wage=100),
+                    player(70_003, "dc", 45, value=None, wage=100)])
         result = scout.scout(c, {"mode": "kalite", "budget": "2000000", "max_wage": "5000"}, POUND)
         self.assertTrue(result["rows"])
-        self.assertTrue(all(r["fee"] <= 2_000_000 and r["wage"] <= 5000 for r in result["rows"]))
-        self.assertEqual(result["unknown"], 2)
+        self.assertTrue(all(r["fee"] <= 2_000_000 and r["demand"] <= 5000 for r in result["rows"]))
+        # Kaliteli ama bedeli ya da maaşı doğrulanamayanlar kaybolmaz; ayrı listededir ve bütçeye uygun sayılmaz.
+        self.assertEqual({r["id"] for r in result["uncertain"]}, {70_000, 70_001, 70_002})
+        self.assertTrue(all(r["opportunity"] is None and r["cost"] is None for r in result["uncertain"] if r["id"] != 70_001))
+        self.assertIn("bedelsiz demek değildir", next(r["reason"] for r in result["uncertain"] if r["id"] == 70_000))
         unlimited = {r["id"]: r for r in scout.scout(c, {"mode": "kalite", "position": "dc"}, POUND)["rows"]}
         self.assertIsNone(unlimited[70_000]["opportunity"])
         self.assertIsNone(unlimited[70_001]["cost"])
+        self.assertNotIn(70_000, {r["id"] for r in scout.scout(c, {"mode": "firsat"}, POUND)["rows"]})
+
+    def test_extra_shares_change_budget_and_cost(self):
+        c = career([player(70_100, "dc", 80, value=1_000_000, wage=1000)])
+        find = lambda **args: next((r for r in scout.scout(c, {"mode": "kalite", "position": "dc", "budget": "1200000", "years": "2", **args}, POUND)["rows"] if r["id"] == 70_100), None)
+        plain, more = find(), find(fee_extra="20", wage_extra="50")
+        self.assertEqual(plain["cost"], 1_000_000 + plain["demand"] * 104)
+        self.assertEqual((more["fee"], more["demand"]), (1_200_000, round(plain["demand"] * 1.5)))
+        self.assertIsNone(find(fee_extra="21"))
+
+    def test_signed_elsewhere_is_not_a_target(self):
+        c = career([player(70_200, "dc", 85, agreed=(3, TODAY + timedelta(days=100)))])
+        result = scout.scout(c, {"mode": "kalite", "position": "dc"}, POUND)
+        self.assertNotIn(70_200, {r["id"] for r in result["rows"]})
+        self.assertEqual(result["agreed"], 1)
+        self.assertEqual(c.profile(c.by_id[70_200])["agreed"]["club"], "Öteki FK")
+
+    def test_age_never_hides_or_devalues_today(self):
+        old, young = player(70_300, "dl", 80, age=33, value=100_000, wage=900), player(70_301, "dl", 80, age=25, value=100_000, wage=900)
+        c = career([old, young])
+        ready = {r["id"]: r for r in scout.scout(c, {"mode": "hazir", "position": "dl"}, POUND)["rows"]}
+        self.assertEqual(ready[old.id]["quality"], ready[young.id]["quality"])
+        self.assertNotIn(old.id, {r["id"] for r in scout.scout(c, {"mode": "hazir", "position": "dl", "max_age": "30"}, POUND)["rows"]})
+        deal = lambda years: {r["id"]: r["opportunity"] for r in scout.scout(c, {"mode": "firsat", "position": "dl", "years": years}, POUND)["rows"]}
+        self.assertEqual(scoring.lasting(old, "dl", 1), 1)
+        self.assertLess(scoring.lasting(old, "dl", 5), scoring.lasting(old, "dl", 2))
+        self.assertLess(deal("5")[old.id], deal("5")[young.id])
+
+    def test_elite_search(self):
+        star, good = player(70_400, "dl", 84, value=900_000, wage=900), player(70_401, "dl", 58, value=1000, wage=10)
+        c = career([star, good])
+        result = scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000000"}, POUND)
+        self.assertEqual((result["rows"][0]["id"], result["relaxed"]), (star.id, False))
+        self.assertTrue(all(r["quality"] >= result["floor"] - .1 for r in result["rows"]))
+        self.assertNotIn(good.id, {r["id"] for r in result["rows"]})
+        near = scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000"}, POUND)
+        self.assertTrue(near["relaxed"] and near["rows"][0]["id"] == good.id)
+        self.assertFalse(scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000", "min_quality": "80"}, POUND)["rows"])
+
+    def test_calibration_scenarios(self):
+        def made(uid, role, inside, outside, ca, **changes):
+            names = scoring.ROLES[role]["agirliklar"]
+            return player(uid, "dl", 60, ca=ca, pa=ca, raw=bytes(inside if a in names else 60 if a == "consistency" else outside for a in ATTRIBUTES), **changes)
+        fit, unfit = made(70_500, "savunmaci_bek", 85, 40, 110), made(70_501, "savunmaci_bek", 48, 90, 150)
+        average, bargain = made(70_502, "savunmaci_bek", 58, 58, 112, value=100, wage=10), made(70_503, "savunmaci_bek", 84, 70, 160, value=800_000, wage=3000)
+        c = career([fit, unfit, average, bargain])
+        rows = scout.scout(c, {"mode": "firsat", "position": "dl", "role": "savunmaci_bek"}, POUND)["rows"]
+        order = [r["id"] for r in rows]
+        rate = lambda p: squad.rate(p, "dl", "savunmaci_bek")[2]
+        self.assertGreater(rate(fit), rate(unfit))                # Düşük CA ama role çok uygun > yüksek CA ama uygunsuz
+        self.assertEqual(order[0], bargain.id)                    # Mutlak kalitesi yüksek ve ucuz olan önde
+        self.assertNotIn(average.id, order)                       # Çok ucuz ama vasat olan hiç girmez
+
+    def test_low_reputation_league_and_unknown_league_are_scanned(self):
+        c = career([player(70_600, "dc", 88, club=4), player(70_601, "dc", 87, club=5)])
+        c.clubs[4], c.clubs[5] = {"name": "Küçük SK", "nation": 2, "reputation": 1500, "women": False}, {"name": "Ligsiz SK", "nation": 2, "reputation": None, "women": False}
+        c.add_leagues({"leagues": {7: {"name": "Alt lig", "nation": 2, "top": "x", "reputation": 1000}}, "members": {4: 7}, "failed": False})
+        rows = scout.scout(c, {"mode": "kalite", "position": "dc", "chance": "olasi"}, POUND)["rows"]
+        self.assertEqual([r["id"] for r in rows[:2]], [70_600, 70_601])
+        self.assertIsNone(rows[1]["league"])
 
     def test_rankings_are_separate(self):
         c = career([player(80_000, "stc", 72, free=True, club=None, value=0, wage=None, end=None), player(80_001, "stc", 45, age=18, pa=190),
@@ -153,9 +220,10 @@ class Scouting(unittest.TestCase):
         self.assertEqual([r["cost"] for r in rows["maliyet"]], sorted(r["cost"] for r in rows["maliyet"]))
         self.assertEqual(rows["potansiyel"][0]["id"], 80_001)
         self.assertTrue(all(r["age"] <= 21 for r in rows["genc"]))
-        self.assertTrue(all(r["age"] <= (34 if r["position"] == "gk" else 30) and r["gain"] >= 1 for r in rows["hazir"]))
+        self.assertTrue(all(r["gain"] >= 1 for r in rows["hazir"]))
+        self.assertGreater(max(r["age"] for r in rows["hazir"]), 30)
         self.assertEqual([r["id"] for r in rows["serbest"]], [80_000])
-        self.assertTrue(rows["serbest"][0]["cost_estimated"])
+        self.assertEqual(rows["serbest"][0]["fee"], 0)
         self.assertEqual([r["id"] for r in rows["sozlesme"]], [80_002])
 
     def test_own_and_womens_players_are_excluded(self):
@@ -164,8 +232,48 @@ class Scouting(unittest.TestCase):
         self.assertFalse(ids & {90_000, 90_001, 100})
 
     def test_release_clause_lowers_the_known_fee(self):
-        self.assertEqual(player(1, value=5_000_000, release=1_000_000).fee, 1_000_000)
-        self.assertEqual(player(1, value=5_000_000, release=9_000_000).fee, 5_000_000)
+        price = lambda clauses, ours=1, theirs=2, **changes: transfer.price(player(1, value=5_000_000, clauses=clauses, **changes), ours, theirs)
+        self.assertEqual(price((("genel", 1_000_000),)), (1_000_000, "madde"))
+        self.assertEqual(price((("genel", 9_000_000),)), (5_000_000, "deger"))
+        self.assertEqual(price((("yurt_disi", 1_000_000),)), (1_000_000, "madde"))
+        self.assertEqual(price((("yurt_disi", 1_000_000),), theirs=1), (5_000_000, "deger"))
+        self.assertEqual(price((("yurt_ici", 1_000_000),)), (5_000_000, "deger"))
+        self.assertEqual(price((("yurt_ici", 1_000_000),), theirs=1), (1_000_000, "madde"))
+        for kind in ("kume_duserse", "yukselemezse", "ust_lig", "kosullu"):
+            self.assertEqual(price(((kind, 1),)), (5_000_000, "deger"))
+        self.assertEqual(price((("genel", 9_000_000),), doubt="sozlesme"), (9_000_000, "madde"))
+        self.assertEqual(price((), doubt="yas"), (None, None))
+        # Oyun değeri maddeyle sınırlar: değer, bize kapalı maddenin tutarıysa gerçek bedel bilinmez.
+        self.assertEqual(price((("yurt_ici", 5_000_000),)), (None, "sinirli"))
+        self.assertEqual(price((("yurt_ici", 5_000_000),), theirs=1), (5_000_000, "madde"))
+        self.assertEqual(price((("kosullu", 5_010_000), ("genel", 8_000_000))), (8_000_000, "madde"))
+
+    def test_value_capped_by_foreign_clause_is_not_a_bargain(self):
+        p = player(70_700, "dc", 85, value=100_000, clauses=(("yurt_ici", 100_000),), club=3)
+        c = career([p])
+        c.clubs[3]["nation"] = 2
+        result = scout.scout(c, {"mode": "firsat", "position": "dc", "budget": "2000000"}, POUND)
+        self.assertNotIn(p.id, {r["id"] for r in result["rows"]})
+        row = next(r for r in result["uncertain"] if r["id"] == p.id)
+        self.assertEqual((row["doubt"], row["cost"]), ("madde", None))
+        self.assertIn("madde", row["reason"])
+        c.clubs[3]["nation"] = 1
+        self.assertEqual(scout.scout(c, {"mode": "firsat", "position": "dc", "budget": "2000000"}, POUND)["rows"][0]["id"], p.id)
+
+    def test_placeholder_club_reputation_is_unknown(self):
+        from types import SimpleNamespace as S
+        from core import reader
+        self.assertEqual([reader.club_reputation(S(reputation=r)) for r in (None, 0, 1, 2, 6000)], [None, None, None, 2, 6000])
+
+    def test_release_clause_reading(self):
+        from types import SimpleNamespace as S
+        from core import reader
+        clause = lambda raw, parameter, value: S(kind=S(raw=raw), parameter=parameter, value=value)
+        read = lambda *clauses, start=TODAY - timedelta(days=300): reader.release_clauses(S(clauses=clauses, start=start), TODAY)
+        self.assertEqual(read(clause(0, None, 5), clause(16, None, 6), clause(1, None, 7), clause(32, None, 8), clause(0, None, None)), (("genel", 5), ("yurt_disi", 6), ("kume_duserse", 7)))
+        self.assertEqual(read(clause(18, 400, 5), clause(18, 200, 4)), (("yurt_ici", 5),))
+        self.assertEqual(read(clause(0, 400, 5)), (("kosullu", 5),))
+        self.assertEqual(read(clause(18, 400, 5), start=None), ())
 
     def test_replacements(self):
         promising = player(91_000, "gk", 50, age=18, pa=195)
@@ -177,6 +285,137 @@ class Scouting(unittest.TestCase):
         self.assertNotIn(promising.id, {r["id"] for r in result["ready"]})
         self.assertEqual(result["future"][0]["id"], promising.id)
         self.assertRaises(InputError, scout.replacements, c, {"id": "1001"}, POUND)
+
+
+class Estimates(unittest.TestCase):
+    def recent(self):
+        roll, players = random.Random(5), []
+        for i in range(600):
+            level, club = roll.randint(45, 85), roll.choice((2, 3))
+            players.append(player(200_000 + i, "mc", level, club=club, age=roll.randint(19, 35), reputation=level * 100, start=TODAY - timedelta(days=30), wage=round(2 ** (level / 6) * (4 if club == 3 else 1) * roll.uniform(.9, 1.1))))
+        return players
+
+    def test_wage_estimate_learns_from_new_contracts(self):
+        c = career(self.recent(), managed=((2, "Piyasa SK"), (3, "Öteki FK")))
+        p = player(1, "mc", 70, reputation=7000, wage=None)
+        expected = 2 ** (70 / 6)
+        c.select_club(2)
+        poor = c.demand(p)
+        c.select_club(3)                                          # Kulüp değişince eski tahmin kalmaz
+        rich = c.demand(p)
+        self.assertAlmostEqual(poor / expected, 1, delta=.25)
+        self.assertAlmostEqual(rich / expected, 4, delta=1)
+        self.assertEqual(c.wages.demand(player(2, "mc", 70, reputation=7000, wage=50), 2), poor)          # Eski, düşük sözleşme ölçü değildir
+        self.assertTrue(poor < c.wages.demand(player(3, "mc", 70, reputation=7000, wage=poor * 5), 2) < poor * 5)
+        self.assertEqual(c.wages.demand(player(4, "mc", 70, age=None, wage=77), 2), 77)                   # Hesaplanamazsa bugünkü maaş
+
+    def test_too_few_contracts(self):
+        c = career()
+        self.assertIsNone(c.wages.weights)
+        self.assertEqual((c.demand(player(1, wage=500)), c.demand(player(2, wage=None))), (500, None))
+
+    def test_chance_has_no_single_cutoff(self):
+        score = lambda p, theirs=6000, **more: transfer.chance(p, 5400, theirs, (5900, 5900), date=TODAY, **more)[0]
+        famous = player(1, reputation=6700, age=33, end=TODAY + timedelta(days=100))
+        self.assertGreater(score(famous, wage=5000, wage_reference=30_000, fee=0, budget=10**6), transfer.CHANCE["duzeyler"]["düşük"])
+        self.assertLess(score(famous), score(player(1, reputation=5000)))
+        self.assertLess(score(player(1, reputation=6300, age=24)), score(player(1, reputation=6300, age=34)))
+        self.assertLess(score(famous, wage=90_000, wage_reference=30_000), score(famous, wage=10_000, wage_reference=30_000))
+        self.assertLess(score(player(1, reputation=8800), theirs=8500), transfer.CHANCE["duzeyler"]["düşük"])
+        self.assertIsNone(transfer.chance(player(1), None, 5000)[0])
+        self.assertIsNone(career(managed=()).chance(player(1), 0, 0, None, None)[0])
+
+    def test_filter_hides_and_counts(self):
+        star = player(300_000, "dc", 90, club=3, reputation=9500)
+        c = career([star])
+        c.clubs[3]["reputation"] = 9000
+        hidden, shown = (scout.scout(c, {"mode": "kalite", "position": "dc", "chance": chance}, POUND) for chance in ("olasi", ""))
+        self.assertNotIn(star.id, {r["id"] for r in hidden["rows"]})
+        self.assertEqual((hidden["hidden"], shown["hidden"], shown["rows"][0]["id"]), (1, 0, star.id))
+        self.assertEqual(shown["rows"][0]["chance_level"], "çok düşük")
+
+
+class MissingData(unittest.TestCase):
+    def test_nothing_breaks_and_nothing_is_zero(self):
+        holes = [player(400_000, "dl", 80, pa=None, age=20), player(400_001, "dl", 80, ca=0, pa=0), player(400_002, "dl", 80, age=None, born=None, end=None, doubt="sozlesme"),
+                 player(400_003, "dl", 80, wage=None, value=None, start=None), player(400_004, "dl", 80, reputation=None, nations=(), club=777),
+                 player(400_005, "dl", 80, raw=bytes(len(ATTRIBUTES)), shown=bytes(len(ATTRIBUTES)))]
+        c = career(holes)
+        own = [p for p in c.squad() if p.best[0] == "dl"][0]
+        for mode in scout.MODES:
+            scout.scout(c, {"mode": mode}, POUND)
+            scout.scout(c, {"mode": mode, "position": "dl", "budget": "5000000", "max_wage": "9000", "chance": "olasi"}, POUND)
+        own.pa = None
+        scout.replacements(c, {"id": str(own.id)}, POUND)
+        for p in holes:
+            c.profile(p)
+        for sort in SORTS:
+            c.search({"sort": sort})
+        quality = {r["id"]: r["quality"] for r in scout.scout(c, {"mode": "kalite", "position": "dl"}, POUND)["rows"]}
+        self.assertGreaterEqual(quality[400_001], 79)             # CA okunamadı: sıfır sayılıp kaliteyi düşürmez
+        self.assertNotIn(400_005, quality)
+        self.assertIsNone(c.profile(holes[5])["attributes"]["pace"])
+
+    def test_unreadable_attribute_is_not_a_difference(self):
+        shown = bytes(0 if a in ("tackling", "pace") else 16 for a in ATTRIBUTES)
+        c = career([player(400_010, "dl", 80, shown=shown)])
+        own = [p for p in c.squad() if p.best[0] == "dl"][0]
+        row = next(r for r in scout.replacements(c, {"id": str(own.id)}, POUND)["ready"] if r["id"] == 400_010)
+        self.assertFalse({name for name, _ in row["better"] + row["worse"]} & {"tackling", "pace"})
+
+
+class Cache(unittest.TestCase):
+    def part(self):
+        c = career([player(5, "dl", 70, name="Şık \ud800 \"x\"\nÇ", agreed=(3, TODAY), clauses=(("genel", 5),), age=None, born=None)])
+        return c, {"date": c.date, "build": c.build, "managed": c.managed, "players": c.players, "clubs": c.clubs, "nations": c.nations,
+                   "tactics": {1: [{"name": "T", "slots": [("gk", None)] * 11}]}, "finances": c.all_finances, "missing": [], "warnings": []}
+
+    def test_round_trip(self):
+        c, part = self.part()
+        line = kayit.pack(part)
+        self.assertEqual(line.count(b"\n"), 1)
+        back = kayit.unpack(line)
+        fields = lambda p: [getattr(p, k) if k != "clauses" else [list(x) for x in p.clauses] for k in Player.__slots__]
+        self.assertEqual([fields(p) for p in back["players"]], [fields(p) for p in c.players])
+        self.assertEqual({k: v for k, v in back.items() if k != "players"}, {k: v for k, v in part.items() if k != "players"})
+        leagues = {"leagues": {4: {"name": "L"}}, "members": {1: 4}, "failed": False}
+        self.assertEqual(kayit.unpack(kayit.pack(leagues)), leagues)
+
+    def test_changed_or_broken_cache_is_ignored(self):
+        good = b"anahtar\n" + kayit.pack(self.part()[1]) + kayit.pack({"leagues": {}, "members": {}, "failed": False})
+        app.CACHE.parent.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(app.CACHE.unlink)
+        app.CACHE.write_bytes(good)
+        self.assertEqual(len(app.cached("anahtar")), 2)
+        self.assertIsNone(app.cached("baska"))
+        for bad in (b"", b"anahtar\n", good[:-40], good[:len(good) // 2], b"anahtar\n[]\n[]\n", b"anahtar\n{}\n{}\n", b'anahtar\n{"players":[[1]],"date":1,"finances":[],"tactics":[]}\n{"members":[]}\n'):
+            app.CACHE.write_bytes(bad)
+            self.assertIsNone(app.cached("anahtar"))
+
+    def test_cache_cannot_run_code(self):
+        mark = Path(TEMP.name) / "calisti"
+
+        class Trap:
+            def __reduce__(self):
+                return Path.touch, (mark,)
+        app.CACHE.parent.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(app.CACHE.unlink)
+        for data in (pickle.dumps(Trap()), b"anahtar\n" + pickle.dumps(Trap()), pickle.dumps("anahtar") + pickle.dumps(Trap())):
+            app.CACHE.write_bytes(data)
+            self.assertIsNone(app.cached("anahtar"))
+        self.assertFalse(mark.exists())
+        self.assertFalse([f.name for f in (ROOT / "app.py", *(ROOT / "core").glob("*.py")) if "import pickle" in f.read_text(encoding="utf-8")])
+
+    def test_key_follows_the_save(self):
+        save = Path(TEMP.name) / "a.fm"
+        save.write_bytes(b"1")
+        first = app.cache_key(save)
+        self.assertEqual(first, app.cache_key(save))
+        save.write_bytes(b"12")
+        self.assertNotEqual(first, app.cache_key(save))
+        save.write_bytes(b"21")
+        os.utime(save, ns=(1, 1))
+        self.assertNotIn(app.cache_key(save), (first,))
 
 
 class Squad(unittest.TestCase):
@@ -191,7 +430,7 @@ class Squad(unittest.TestCase):
     def test_analysis(self):
         c = career()
         a = squad.analyse(c)
-        self.assertEqual(a["average"], 60)
+        self.assertAlmostEqual(a["average"], 60, delta=.5)
         self.assertTrue(all(s["gap"] == 8 for s in a["slots"]))
         self.assertEqual(len({s["first"]["id"] for s in a["slots"]} | {s["second"]["id"] for s in a["slots"]}), 22)
 
@@ -265,9 +504,9 @@ class Search(unittest.TestCase):
 
 class Money(unittest.TestCase):
     def test_total_cost_uses_weekly_wage(self):
-        self.assertEqual(scoring.total_cost(player(1, value=1_000_000, wage=10_000), 3, None), (1_000_000 + 10_000 * 52 * 3, False))
-        self.assertEqual(scoring.total_cost(player(1, value=None), 3, 5), (None, False))
-        self.assertEqual(scoring.total_cost(player(1, free=True, value=0, wage=None), 2, 100), (10_400, True))
+        c = career([player(1, "dc", 80, value=1_000_000, wage=10_000), player(2, "dc", 80, value=None)])
+        rows = {r["id"]: r for r in scout.scout(c, {"mode": "kalite", "position": "dc", "years": "3"}, POUND)["rows"]}
+        self.assertEqual((rows[1]["cost"], rows[2]["cost"]), (1_000_000 + 10_000 * 52 * 3, None))
 
     def test_text(self):
         euro = {"currency": "EUR", "rate": 1.2}
@@ -475,13 +714,15 @@ class RealSave(unittest.TestCase):
                 self.assertEqual((p.value, p.wage), (s.transfer_value, (s.contract.wage or None) if s.contract else None))
 
     def test_cache_gives_the_same_career(self):
-        first = [(p.id, p.ca, p.value, p.best) for p in self.c.players]
+        first = [[getattr(p, k) for k in Player.__slots__ if k != "clauses"] for p in self.c.players]
+        if app.READER:
+            app.READER.wait()                                     # Önbellek dosyası okuyucu kapanırken tamamlanır.
         start = time.perf_counter()
         app.begin_load(REAL)
         while app.STATE["status"] == "loading" or not app.CAREER.leagues_ready:
             time.sleep(.01)
         self.assertLess(time.perf_counter() - start, 5)
-        self.assertEqual(first, [(p.id, p.ca, p.value, p.best) for p in app.CAREER.players])
+        self.assertEqual(first, [[getattr(p, k) for k in Player.__slots__ if k != "clauses"] for p in app.CAREER.players])
 
     def test_bargains_are_good_players(self):
         for position in POSITIONS:

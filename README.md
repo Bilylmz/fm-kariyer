@@ -4,7 +4,7 @@ Football Manager 26 kayıt dosyasını salt okunur açan yerel scouting ve kariy
 
 - **Genel bakış:** en iyi on bir, yedekler, mevki derinliği, yaş ve maaş dağılımı, gerekçeli transfer öncelikleri
 - **Kadro ve oyuncu arama:** ülke, lig, uyruk, mevki, yaş, CA, PA, değer, maaş, sözleşme, ayak ve özellik filtreleri
-- **Akıllı scout:** kalitesine göre değeri ve maaşı düşük oyuncular, sekiz ayrı sıralama, kadrondaki bir oyuncudan daha iyisini bulma
+- **Akıllı scout:** kalitesine göre bedeli ve tahmini maaşı düşük oyuncular, elit fırsat taraması dahil dokuz sıralama, gelme olasılığı tahmini, kadrondaki bir oyuncudan daha iyisini bulma
 - **Karşılaştırma, transfer listeleri, finans ve maliyet hesabı, CSV ve JSON dışa aktarma**
 
 Her şey bu bilgisayarda çalışır; internet, hesap ya da yapay zekâ servisi kullanılmaz. Puanlar FM Kariyer'in kendi hesabıdır, oyunun resmî puanı değildir. Nasıl hesaplandıkları ve kayıttan okunamayan bilgiler: [docs/PUANLAMA.md](docs/PUANLAMA.md).

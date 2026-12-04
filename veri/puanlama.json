@@ -7,26 +7,55 @@
   },
 
   "kalite": {
-    "aciklama": "Kalite = rol puanı ile CA'nın (200 üzerinden yüzdeye çevrilmiş) ağırlıklı ortalaması.",
-    "rol_puani": 0.75,
-    "ca": 0.25
+    "aciklama": "Kalite = rol puanı, CA (200 üzerinden yüzdeye çevrilmiş) ve istikrarın ağırlıklı ortalaması. mevki_farki: aynı CA'daki oyuncuların en iyi rol puanı mevki grubuna göre bu kadar sapar; mevkiler karşılaştırılabilsin diye çıkarılır. Dayanak: docs/PUANLAMA.md",
+    "rol_puani": 0.45,
+    "ca": 0.45,
+    "istikrar": 0.10,
+    "mevki_farki": {"Kaleci": -0.5, "Stoper": 1.2, "Bek": -1.8}
+  },
+
+  "maas_tahmini": {
+    "aciklama": "Yeni sözleşmede istenecek maaş. Son `gun` günde imzalanan sözleşmelerden öğrenilir; bugünkü maaş tahminden yüksekse `bugunku_pay` kadar hesaba katılır. aralik: gerçekleşmiş transferlerin yarısının düştüğü çarpanlar.",
+    "gun": 365,
+    "en_az_yas": 18,
+    "en_az_ca": 80,
+    "en_az_ornek": 200,
+    "ulke_buzulme": 5,
+    "kulup_buzulme": 10,
+    "bugunku_pay": 0.6,
+    "aralik": [0.85, 1.4]
+  },
+
+  "gelme": {
+    "aciklama": "Gelme olasılığı tahmini. Her parça 0-1; bilinmeyen parça hesaptan çıkar. oyuncu_farki: oyuncunun itibarı bizimkinden bu kadar fazlayken 1'den 0'a iner. yas: bu yaştan sonra her yıl itibar sınırlarına yas_payi eklenir.",
+    "agirliklar": {"itibar": 35, "kulup": 20, "lig": 10, "maas": 15, "bedel": 10, "sozlesme": 10},
+    "oyuncu_farki": [350, 950],
+    "kulup_farki": 1700,
+    "lig_farki": 1500,
+    "yas": 29,
+    "yas_ust": 34,
+    "yas_payi": 75,
+    "maas_orani": [0.6, 2.0],
+    "bedel_orani": [0.6, 2.0],
+    "sozlesme": [[6, 1.0], [12, 0.7], [24, 0.3]],
+    "duzeyler": {"yüksek": 65, "orta": 45, "düşük": 30, "çok düşük": 0}
   },
 
   "firsat": {
-    "aciklama": "Fırsat = 100 x kalite^a x ucuzluk^b x (taban + (1-taban) x ek puan). Çarpım olduğu için düşük kalite, düşük fiyatla telafi edilemez.",
+    "aciklama": "Fırsat = 100 x kalite^a x ucuzluk^b x süre^c x (taban + (1-taban) x ek puan). Çarpım olduğu için düşük kalite, düşük fiyatla telafi edilemez. süre: planlanan yılların ne kadarında bugünkü seviyede kalacağı; ilk yıl hep tam sayılır.",
     "kalite_ussu": 0.6,
     "ucuzluk_ussu": 0.4,
-    "ek_puan_disi": 0.8,
+    "sure_ussu": 0.5,
+    "ek_puan_disi": 0.9,
     "kalite_tampon": 6,
     "ucuzluk_kat": 8,
     "deger_payi": 0.65,
     "maas_payi": 0.35,
-    "ek_yas": 0.5,
-    "ek_potansiyel": 0.25,
-    "ek_sozlesme": 0.25,
-    "yas_dususu": 28,
-    "kaleci_yas_dususu": 31,
-    "yas_sifir": 10
+    "ek_potansiyel": 0.5,
+    "ek_sozlesme": 0.5,
+    "yas_dususu": 33,
+    "kaleci_yas_dususu": 36,
+    "yil_kaybi": 0.15
   },
 
   "siralama": {
@@ -34,10 +63,11 @@
     "en_az_mevki_notu": 12,
     "genc_yas": 21,
     "potansiyel_yas": 23,
-    "hazir_yas": 30,
-    "kaleci_hazir_yas": 34,
     "sozlesme_ay": 12,
-    "itibar_payi": 500,
+    "elit_kulup": 30,
+    "elit_dilim": 0.25,
+    "yasli": 32,
+    "kaleci_yasli": 35,
     "genc_paylari": {"potansiyel": 0.5, "kalite": 0.3, "ucuzluk": 0.2}
   },
 

@@ -29,7 +29,7 @@ def build(career, store, settings, kind, args):
         return {"Oyuncu": row["name"], "Yaş": row["age"], "Kulüp": row["club"], "Kiralık": "evet" if row["loan"] else "hayır", "Lig": row["league"],
                 "Ülke": row["country"], "Uyruk": row["nation"], "Mevkiler": " / ".join(map(position_name, row["positions"])), "CA": row["ca"], "PA": row["pa"],
                 "Değerlendirilen mevki": position_name(row["position"]), "Rol": row["role"], "Rol puanı (FM Kariyer)": row["score"],
-                "Kalite (FM Kariyer)": row["quality"], "Piyasa değeri": money(row["value"]), "Serbest kalma bedeli": money(row["release"]),
+                "Kalite (FM Kariyer)": row["quality"], "Piyasa değeri": money(row["value"]), "Değer güvenilir mi": "hayır" if row["doubt"] else "evet",
                 "Maaş / hafta": money(row["wage"]), "Sözleşme sonu": row["end"]}
 
     if kind == "squad":
@@ -38,11 +38,14 @@ def build(career, store, settings, kind, args):
         position, role = career.position_role(args)
         return [columns(career.row(p, position, role)) for p in career.find(args)[:LIMIT]]
     if kind == "scout":
-        info, rows = scout.ranking(career, args)
-        entries = [scout.entry(career, p, i, settings) for _, p, i in rows[:LIMIT]]
-        return [{"Sıralama": info["title"], "Sıra": n, **columns(e), "Fiyat/performans (FM Kariyer)": e["opportunity"],
+        info, rows, uncertain = scout.ranking(career, args)
+        entries = [(title, n, scout.entry(career, p, i, settings)) for title, part in (("bilinen", rows[:LIMIT]), ("doğrulanamadı", uncertain[:LIMIT]))
+                   for n, (_, p, i) in enumerate(part, 1)]
+        return [{"Sıralama": info["title"], "Bedel": title, "Sıra": n, **columns(e), "Bilinen en düşük bedel": money(e["fee"]),
+                 "Bedelin dayanağı": {"deger": "piyasa değeri", "madde": "serbest kalma maddesi", "serbest": "kulüpsüz"}.get(e["fee_basis"]),
+                 "Yeni maaş / hafta (tahmini)": money(e["demand"]), "Gelme olasılığı (tahmini)": e["chance_level"], "Fiyat/performans (FM Kariyer)": e["opportunity"],
                  "Benzer kalitede ortanca değer": money(e["expected_value"]), "Toplam maliyet (tahmini)": money(e["cost"]),
-                 "Kulübün isteyeceği bedel": "bilinmiyor", "Gerekçe": e["reason"]} for n, e in enumerate(entries, 1)]
+                 "Kulübün isteyeceği bedel": "bilinmiyor", "Gerekçe": e["reason"]} for title, n, e in entries]
     if kind == "lists":
         saved = store.lists()
         names, result = {entry["id"]: entry["name"] for entry in saved["lists"]}, []
@@ -58,7 +61,7 @@ def build(career, store, settings, kind, args):
         players = career.several(args)
         facts = {f"{p.name} (#{p.id})": (p, columns(career.row(p))) for p in players}
         rows = [{"Bilgi": key, **{name: f[key] for name, (_, f) in facts.items()}} for key in next(iter(facts.values()))[1] if key != "Oyuncu"]
-        return rows + [{"Bilgi": label, **{name: p.shown[ATTRIBUTE_INDEX[key]] for name, (p, _) in facts.items()}}
+        return rows + [{"Bilgi": label, **{name: p.shown[ATTRIBUTE_INDEX[key]] or None for name, (p, _) in facts.items()}}
                        for key, label in {k: v for group in LABELS.values() for k, v in group.items()}.items()]
     if kind == "finance":
         return [{label: row[key] if key == "month" else money(row[key]) for key, label in FINANCE.items()} for row in career.finances()]

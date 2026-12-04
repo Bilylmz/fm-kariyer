@@ -1,7 +1,7 @@
 """Kayıt dosyasını okuyup uygulamanın kullandığı küçük kayıtlara indirir.
 
 Ayrı bir süreçte çalışır: okuma sırasında gereken yüzlerce MB bellek süreçle birlikte geri verilir,
-arayüz donmaz ve bozuk bir dosya uygulamayı düşüremez. Sonuç pickle olarak ana sürece yazılır.
+arayüz donmaz ve bozuk bir dosya uygulamayı düşüremez. Sonuç core/kayit.py biçiminde ana sürece yazılır.
 """
 
 from collections import Counter, defaultdict
@@ -9,7 +9,6 @@ from dataclasses import asdict, fields
 from pathlib import Path
 import json
 import os
-import pickle
 import sys
 import traceback
 import warnings
@@ -19,7 +18,7 @@ sys.path.insert(0, str(ROOT / "vendor"))
 import fmsave
 
 from core.model import ATTRIBUTES, POSITIONS, Player, normalize
-from core import scoring
+from core import kayit, scoring
 
 TACTIC_POSITIONS = {0: "gk", 2: "dr", 3: "dl", 4: "dc", 7: "dm", 8: "mr", 9: "ml", 10: "mc", 11: "amr", 12: "aml", 13: "amc", 14: "stc"}
 assert tuple(f.name for f in fields(fmsave.Attributes)) == ATTRIBUTES
@@ -44,13 +43,44 @@ def error_text(error):
     return f"Kayıt okunamadı ({type(error).__name__})."
 
 
-def release_clause(contract):
-    """Koşulsuz serbest kalma bedeli. Parametreli maddelerin koşulu doğrulanmadığı için sayılmaz."""
-    values = [c.value for c in contract.clauses if c.kind.raw == 0 and c.parameter is None and c.value]
-    return min(values, default=None)
+CLAUSES = {0: "genel", 1: "kume_duserse", 2: "yukselemezse", 16: "yurt_disi", 17: "ust_lig", 18: "yurt_ici"}
 
 
-def compact(p):
+def release_clauses(contract, today):
+    """((tür, tutar), …). Yurt içi maddelerinde parametre, sözleşme başlangıcından sayılan süredir; süresi geçen madde alınmaz.
+
+    Genel maddedeki parametrenin anlamı okuyucuda doğrulanmadığı için o maddeler "kosullu" yazılır ve hesaba katılmaz.
+    """
+    found = []
+    for c in contract.clauses:
+        kind = CLAUSES.get(c.kind.raw)
+        if not kind or not c.value:
+            continue
+        if c.parameter is not None:
+            if kind in ("yurt_ici", "ust_lig"):
+                if contract.start is None or today is None or (today - contract.start).days > c.parameter:
+                    continue
+            else:
+                kind = "kosullu"
+        found.append((kind, c.value))
+    return tuple(found)
+
+
+def agreed(p, today):
+    """Bugünden sonra başlayan, oyuncunun asıl kulübünden başka bir kulüple imzalanmış sözleşme."""
+    home = p.loan_parent_club_uid if p.on_loan else p.club_uid
+    later = [(e.start, e.club_uid) for e in p.contract.chain if e.start and today and e.start > today and e.club_uid not in (None, home)] if p.contract else []
+    return min(later)[::-1] if later else None
+
+
+def doubt(p, end):
+    """Değerin neden güvenilmez olduğu. Bitişi okunamayan sözleşmelerde kayıttaki değer, benzerlerinin yüzlerce kat altında çıkıyor."""
+    if p.transfer_value is None:
+        return "yas" if p.transfer_value_state == "placeholder" else "yok"
+    return "sozlesme" if end is None else None
+
+
+def compact(p, today):
     contract = p.contract
     free = p.club_uid is None and p.team_id is None
     # Kulüpsüz oyuncunun okunan sözleşmesi eski kulübünündür.
@@ -67,10 +97,16 @@ def compact(p):
         left=p.left_foot, right=p.right_foot,
         value=0 if free else p.transfer_value,
         # Okuyucu 0 maaşı, koşulları okunamayan sözleşmelerde verir; gerçek bir ücret değildir.
-        wage=(contract.wage or None) if contract and not free else None,
-        end=end, release=release_clause(contract) if contract and not free else None)
+        wage=(contract.wage or None) if contract and not free else None, doubt=None if free else doubt(p, end),
+        start=contract.start if contract and not free else None, end=end,
+        clauses=release_clauses(contract, today) if contract and not free else (), agreed=agreed(p, today))
     player.best = scoring.best_role(player)
     return player
+
+
+def club_reputation(club):
+    """Kulüp itibarı. Kayıtta birkaç kulüpte (ör. Atlanta United) itibar yerine 1 yazar; bu dünyanın en küçük kulübü değil, bilinmeyen demektir."""
+    return club.reputation if club.reputation and club.reputation > 1 else None
 
 
 def leagues(save, clubs):
@@ -94,9 +130,10 @@ def leagues(save, clubs):
         members[competition, nation].append(clubs[club])
     result = {}
     for (competition, nation), group in members.items():
-        top = [c.short_name for c in sorted(group, key=lambda c: -(c.reputation or 0))[:2]]
+        top = [c.short_name for c in sorted(group, key=lambda c: -(club_reputation(c) or 0))[:2]]
+        known = [r for r in map(club_reputation, group) if r]
         name = names.get(str(database.get(competition))) or f"Lig ({', '.join(top)}…)"
-        result[competition] = {"name": name, "nation": nation, "top": top[0], "reputation": sum(c.reputation or 0 for c in group) // len(group)}
+        result[competition] = {"name": name, "nation": nation, "top": top[0], "reputation": sum(known) // max(1, len(known))}
     labels = Counter((l["nation"], l["name"]) for l in result.values())
     for league in result.values():
         if labels[league["nation"], league["name"]] > 1:
@@ -139,7 +176,7 @@ def read(path):
                         "staff": m.manager_staff_uid} for m in save.managed_clubs()]
             ids = {m["id"] for m in managed}
             clubs = {c.uid: c for c in save.clubs()}
-            players = [compact(p) for p in save.players()]
+            players = [compact(p, save.info.game_date) for p in save.players()]
             missing = []
             nations, failed = optional(lambda: {n.nation_id: n.database_id for n in save.nations()}, {})
             missing += ["ülkeler"] * failed
@@ -147,11 +184,11 @@ def read(path):
             missing += ["taktikler"] * failed
             finances, failed = optional(lambda: [asdict(row) for row in save.finances() if row.club_uid in ids], [])
             missing += ["finans"] * failed
-            used = {p.club for p in players} | {p.loan_from for p in players} | ids
+            used = {p.club for p in players} | {p.loan_from for p in players} | {p.agreed[0] for p in players if p.agreed} | ids
             country = json.loads((ROOT / "veri/ulkeler.json").read_text(encoding="utf-8"))
             yield {
                 "date": save.info.game_date, "build": save.info.build, "managed": managed, "players": players,
-                "clubs": {uid: {"name": clubs[uid].short_name, "nation": clubs[uid].nation_id, "reputation": clubs[uid].reputation,
+                "clubs": {uid: {"name": clubs[uid].short_name, "nation": clubs[uid].nation_id, "reputation": club_reputation(clubs[uid]),
                                 "women": bool(clubs[uid].gender and clubs[uid].gender.raw == 1)} for uid in used if uid in clubs},
                 "nations": {nation: country.get(str(code), f"Ülke #{code}") for nation, code in nations.items()},
                 "tactics": tactic_list, "finances": finances, "missing": missing, "warnings": [str(w.message) for w in caught]}
@@ -160,18 +197,18 @@ def read(path):
 
 
 def send(path, out, cache, key):
-    """Alt süreç: parçaları ya da ("hata", Türkçe açıklama) ikilisini yazar. Okuma tamamlanınca sonucu `cache` dosyasına da koyar."""
+    """Alt süreç: parçaları ya da {"hata": Türkçe açıklama} yazar. Okuma tamamlanınca sonucu `cache` dosyasına da koyar."""
     try:
         parts = []
         for part in read(path):
-            parts.append(pickle.dumps(part, 5))
+            parts.append(kayit.pack(part))
             out.write(parts[-1])
             out.flush()
     except Exception as error:
         traceback.print_exc()
-        pickle.dump(("hata", error_text(error)), out, 5)
+        out.write(kayit.pack({"hata": error_text(error)}))
         return
     temp = Path(cache).with_suffix(".tmp")
     temp.parent.mkdir(parents=True, exist_ok=True)
-    temp.write_bytes(b"".join([pickle.dumps(key), *parts]))
+    temp.write_bytes(b"".join([key.encode("utf-8"), b"\n", *parts]))
     os.replace(temp, cache)
