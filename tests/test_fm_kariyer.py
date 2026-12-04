@@ -183,11 +183,13 @@ class Scouting(unittest.TestCase):
         star, good = player(70_400, "dl", 84, value=900_000, wage=900), player(70_401, "dl", 58, value=1000, wage=10)
         c = career([star, good])
         result = scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000000"}, POUND)
-        self.assertEqual((result["rows"][0]["id"], result["relaxed"]), (star.id, False))
-        self.assertTrue(all(r["quality"] >= result["floor"] - .1 for r in result["rows"]))
-        self.assertNotIn(good.id, {r["id"] for r in result["rows"]})
+        self.assertEqual(result["rows"][0]["id"], star.id)
+        # Geçenler üstte, kalan yer en yakınlarla dolar: tek kişi geçti diye liste tek satıra düşmez.
+        self.assertTrue(0 < result["passed"] < len(result["rows"]))
+        self.assertTrue(all((r["quality"] >= result["floor"] - .1) == (i < result["passed"]) for i, r in enumerate(result["rows"])))
+        self.assertIn("altında", result["rows"][-1]["reason"])
         near = scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000"}, POUND)
-        self.assertTrue(near["relaxed"] and near["rows"][0]["id"] == good.id)
+        self.assertEqual((near["passed"], near["rows"][0]["id"]), (0, good.id))
         self.assertFalse(scout.scout(c, {"mode": "elit", "position": "dl", "budget": "1000", "min_quality": "80"}, POUND)["rows"])
 
     def test_calibration_scenarios(self):

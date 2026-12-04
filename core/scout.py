@@ -19,6 +19,7 @@ FILTERS = ("country", "league", "nation", "club", "min_age", "max_age", "foot", 
 # Gelme olasılığı süzgeci: gösterilecek en düşük puan. "olasi" yalnız çok düşükleri, "yuksek" ortanın altındakileri gizler.
 CHANCES = {"olasi": transfer.CHANCE["duzeyler"]["düşük"], "yuksek": transfer.CHANCE["duzeyler"]["orta"]}
 UNCERTAIN_SHOWN = 20
+ELITE = "Üst düzey kulüp seviyesini"
 
 
 def money_text(amount, settings):
@@ -150,16 +151,17 @@ def ranking(career, args):
     mode = choice(args, "mode", MODES) or "firsat"
     position, role = career.position_role(args)
     floor, automatic = floors(career, args, position, role, mode)
-    measure = "İstenen seviyeyi" if not automatic or career.club_id is None else "Üst düzey kulüp seviyesini" if mode == "elit" else "Kadro seviyeni"
+    measure = ELITE if automatic and mode == "elit" else "İstenen seviyeyi" if not automatic or career.club_id is None else "Kadro seviyeni"
     free_floor = automatic and mode in WITHOUT_FLOOR
     search = Search(career, args, position, mode in NEED_PRICE)
 
-    def find(any_quality):
+    def find(below):
+        """İstenen kalitenin en çok `below` puan altındakiler."""
         def rate(p):
             if not suits(mode, p, career):
                 return None
             rated = squad.rate(p, position, role) if position else (p.best[1], p.best[2], scoring.quality(p, p.best[0], p.best[2]))
-            return rated if rated[2] is not None and (any_quality or rated[2] >= floor(position or p.best[0])) else None
+            return rated if rated[2] is not None and (below >= 100 or rated[2] >= floor(position or p.best[0]) - below) else None
         lists = {True: [], False: []}
         for p, rated, terms, known in search.candidates(rate):
             code = position or p.best[0]
@@ -169,14 +171,19 @@ def ranking(career, args):
                 lists[known].append((value, p, info))
         return in_order(lists[True]), in_order(lists[False])
 
-    known, uncertain = find(free_floor)
+    known, uncertain = find(100 if free_floor else 0)
     hidden, agreed = search.hidden, search.agreed
-    # Elit aramada bu bütçeyle eşiği geçen yoksa boş ekran yerine en yakınlar gösterilir.
-    relaxed = mode == "elit" and automatic and not known
-    if relaxed:
-        known = find(True)[0][:PAGE]
+    # Elit seviyeyi küçük bütçeyle çok az oyuncu geçer; liste hemen altındakilerle tamamlanır. Geçenler kalite sırası gereği hep üsttedir.
+    passed = len(known)
+    if mode == "elit" and automatic and passed < PAGE:
+        shown = max(len(uncertain), UNCERTAIN_SHOWN)
+        for below in (5, 10, 100):
+            known, uncertain = find(below)
+            if len(known) >= PAGE:
+                break
+        known, uncertain = known[:PAGE], uncertain[:shown]
     return {"mode": mode, "title": MODES[mode], "floor": rounded(floor(position)) if position or mode == "elit" else None, "automatic": automatic and not free_floor,
-            "relaxed": relaxed, "hidden": hidden, "agreed": agreed}, known, uncertain
+            "passed": passed, "hidden": hidden, "agreed": agreed}, known, uncertain
 
 
 def scout(career, args, settings):
@@ -203,6 +210,8 @@ def reason(p, info, settings):
     text, chance, gain = [], info["chance"], info["quality"] - info["floor"]
     if gain >= .5:
         text.append(f"{info['measure']} {squad.comma(gain)} puan aşıyor.")
+    elif info["measure"] == ELITE and gain <= -.05:
+        text.append(f"Üst düzey kulüp seviyesinin {squad.comma(-gain)} puan altında.")
     if p.free:
         text.append("Bonservis bedeli yok.")
     elif info["fee"] is None:

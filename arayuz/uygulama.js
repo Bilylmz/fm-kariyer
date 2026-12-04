@@ -346,7 +346,7 @@ const renderScout = guard(async () => {
   scoutPage = r.page;
   $('scoutTitle').textContent = r.title;
   $('scoutCount').textContent = `${fmt(r.total)} oyuncu`;
-  const needed = r.relaxed ? ` Bu sınırlarla üst düzey seviyeyi (${fmt(r.floor, 1)}) geçen yok; en yakın olanlar gösteriliyor.` : r.floor != null && r.automatic ? ` İstenen en düşük kalite ${fmt(r.floor, 1)}: ${r.mode === 'elit' ? 'en itibarlı 30 kulübün on birlerinin alt çeyreği' : 'bu mevkide kadronun bugünkü seviyesi'}.` : '';
+  const needed = r.mode === 'elit' && r.automatic && r.passed < r.total ? ` Üst düzey seviye ${fmt(r.floor, 1)} (en itibarlı 30 kulübün on birlerinin alt çeyreği). Bu sınırlarla bedeli bilinen ${r.passed ? `${fmt(r.passed)} oyuncu geçiyor` : 'geçen yok'}; ${r.passed ? 'altındakiler' : 'gösterilenler'} en yakın olanlar.` : r.floor != null && r.automatic ? ` İstenen en düşük kalite ${fmt(r.floor, 1)}: ${r.mode === 'elit' ? 'en itibarlı 30 kulübün on birlerinin alt çeyreği' : 'bu mevkide kadronun bugünkü seviyesi'}.` : '';
   $('modeNote').textContent += needed + leftOut(r);
   $('scoutResults').innerHTML = (r.total ? scoutTable(r.rows, r.page * r.size) : `<div class="empty">${mascot}<strong>Bu koşullarda bedeli doğrulanan oyuncu yok</strong>Bütçeyi, maaşı, en az kaliteyi ya da gelme olasılığını değiştirmeyi dene.</div>`) + (r.page ? '' : uncertain(r));
   $('scoutResults').scrollTop = 0;

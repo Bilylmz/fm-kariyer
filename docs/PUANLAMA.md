@@ -87,7 +87,7 @@ Kaliteyi değere bölmek ucuz ve vasat oyuncuları öne çıkarırdı. Bunun yer
 | Sıralama | Kural |
 |---|---|
 | Fiyat/performans | F/P puanı |
-| Elit fırsatlar | Dünyanın en tanınmış 30 kulübünün en iyi on birlerindeki alt çeyrek kalitesini (ya da yazdığın en az kaliteyi) geçenler; kalite sırası. Bütçenle kimse geçemiyorsa en yakınları gösterilir ve bu yazılır |
+| Elit fırsatlar | Dünyanın en tanınmış 30 kulübünün en iyi on birlerindeki alt çeyrek kalitesini (ya da yazdığın en az kaliteyi) geçenler; kalite sırası. Geçenler azsa liste hemen altındakilerle 60 oyuncuya tamamlanır; kaç kişinin geçtiği ve her oyuncunun farkı yazılır. En az kaliteyi sen yazdıysan sınır kesindir |
 | En kaliteli | Yalnız kalite |
 | Hazır transfer | Kadro seviyesini en az 1 puan aşanlar; kalite sırası. Otomatik yaş sınırı yoktur, yaşı sen sınırlarsın |
 | Düşük maliyet | Bilinen bedel + tahmini yeni maaş × 52 × seçilen yıl |
