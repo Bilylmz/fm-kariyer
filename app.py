@@ -1,236 +1,355 @@
-"""FM Kariyer: yalnız yerel bilgisayarda çalışan, salt okunur FM26 aracı."""
+"""FM Kariyer: yalnız yerel bilgisayarda çalışan, salt okunur FM26 aracı.
+
+app.py            uygulamayı ve penceresini açar
+app.py --oku …    kaydı okuyup sonucu standart çıktıya yazan alt süreç (uygulama kendisi başlatır)
+"""
 
 import argparse
+from contextlib import contextmanager
+from datetime import date
+import gc
+import hashlib
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import pickle
+import secrets
 import subprocess
 import sys
 import threading
-import unicodedata
-import urllib.request
-from dataclasses import asdict
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import traceback
 from urllib.parse import parse_qs, urlsplit
-import warnings
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "vendor"))
-import fmsave
+sys.path.insert(0, str(ROOT))
+from core import export, scout, squad, store
+from core.career import Career, InputError
 
 # Son açılan kaydın yolu; uygulama bir dahaki sefere onunla başlar.
-LAST_SAVE = Path(os.environ["LOCALAPPDATA"]) / "FM Kariyer" / "son-kayit.txt"
-PORT = 8766
+LAST_SAVE = store.FOLDER / "son-kayit.txt"
+# Son okunan kaydın sonucu; dosya değişmediyse yeniden okunmaz.
+CACHE = store.FOLDER / "son-kayit.onbellek"
+HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+# Her açılışta yeni: tarayıcıdaki bir site ya da başka bir program bu anahtar olmadan veriye ulaşamaz.
+TOKEN = secrets.token_urlsafe(24)
+PORT = 0
 LOCK = threading.RLock()
-STATE = {"app": "fm-kariyer", "status": "empty", "message": "Sağ üstteki “Kayıt aç” düğmesiyle FM26 kayıt dosyanı seç.", "path": ""}
-PLAYERS = []
-BY_ID = {}
-FINANCES = []
+STATE = {"status": "empty", "message": "Sağ üstteki “Kayıt aç” düğmesiyle FM26 kayıt dosyanı seç.", "path": "", "notice": "", "load": 0}
+CAREER = STORE = READER = None
+SETTINGS = store.load_settings()
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/arayuz/stil.css": ("arayuz/stil.css", "text/css; charset=utf-8"),
+         "/arayuz/uygulama.js": ("arayuz/uygulama.js", "text/javascript; charset=utf-8"), "/assets/icon.webp": ("assets/icon.webp", "image/webp"),
+         "/assets/mascot.webp": ("assets/mascot.webp", "image/webp"), "/assets/fm-kariyer.ico": ("assets/fm-kariyer.ico", "image/x-icon")}
 
 
-# NFKD bu harfleri ayrıştırmaz; aramada klavyedeki karşılıklarıyla eşleşsinler.
-LETTERS = str.maketrans({"ı": "i", "ø": "o", "ł": "l", "æ": "ae", "ə": "e", "đ": "d", "ð": "d", "þ": "th"})
+# --- Kayıt yükleme -------------------------------------------------------------------
 
 
-def normalize(value):
-    return "".join(c for c in unicodedata.normalize("NFKD", value.casefold().translate(LETTERS)) if not unicodedata.combining(c))
+def cache_key(path):
+    """Kayıt dosyası, okuyucu ya da puanlama ağırlıkları değişince değişir."""
+    info, code = path.stat(), hashlib.blake2b()
+    for file in sorted([*(ROOT / "core").glob("*.py"), *(ROOT / "veri").glob("*.json"), ROOT / "vendor/fmsave/_version.py"]):
+        code.update(file.read_bytes())
+    return f"{path}|{info.st_size}|{info.st_mtime_ns}|{code.hexdigest()}"
 
 
-def compact(player):
-    return {"id": player.uid, "name": player.name or "İsim okunamadı", "age": player.age,
-            "club": player.club_short_name or player.club_name, "club_id": player.club_uid,
-            "positions": player.natural_positions, "ca": player.ability.current,
-            "pa": player.ability.potential, "wage": player.contract.wage if player.contract else None,
-            "contract_end": str(player.contract.end) if player.contract and player.contract.end else None,
-            "team_slot": player.team_slot, "loan": player.on_loan}
-
-
-def load_save(path):
-    global PLAYERS, BY_ID, FINANCES
+def cached(key):
+    """Önbellek bu kayda aitse açık dosya. Bozuk önbellek yok sayılır; kayıt yeniden okunur."""
     try:
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            warnings.simplefilter("ignore", ResourceWarning)
-            with fmsave.open(path, strict=True) as save:
-                if save.info.game != "FM26":
-                    raise ValueError("Bu sürüm yalnız FM26 kayıtlarını destekliyor.")
-                managed = list(save.managed_clubs())
-                club = next((c for c in managed if c.club_short_name == "Manisa FK"), managed[0] if managed else None)
-                players = list(save.players())
-                finance = [asdict(row) for row in save.finances() if club and row.club_uid == club.club_uid]
-                club_id = club.club_uid if club else None
-                squad = [p for p in players if club_id is not None and p.club_uid == club_id]
-                details = {"game_date": str(save.info.game_date) if save.info.game_date else None,
-                           "build": save.info.build, "club": club.club_short_name if club else "Kulüp seçilmemiş",
-                           "club_id": club_id, "manager": club.manager_name if club else None,
-                           "player_count": len(players), "squad_count": len(squad),
-                           "team_counts": {str(slot): sum(p.team_slot == slot for p in squad) for slot in sorted({p.team_slot for p in squad if p.team_slot is not None})},
-                           "squad": [compact(p) for p in squad], "finance_count": len(finance),
-                           "last_finance": finance[-1] if finance else None}
-        LAST_SAVE.parent.mkdir(exist_ok=True)
-        LAST_SAVE.write_text(str(path), encoding="utf-8")
-        with LOCK:
-            PLAYERS, BY_ID, FINANCES = players, {p.uid: p for p in players}, finance
-            STATE.update(details, status="ready", message="Kayıt okundu", warnings=[str(w.message) for w in caught])
+        file = CACHE.open("rb")
+    except OSError:
+        return None
+    try:
+        if pickle.load(file) == key:
+            return file
+    except Exception:
+        pass
+    file.close()
+    return None
+
+
+@contextmanager
+def parts(path):
+    """Okunan kaydın parçalarını veren akış: önbellek dosyası ya da okuyucu süreç."""
+    global READER
+    key = cache_key(path)
+    if file := cached(key):
+        with file:
+            yield file
+        return
+    READER = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "app.py"), "--oku", str(path), str(CACHE), key],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **HIDDEN)
+    with READER:
+        yield READER.stdout
+
+
+def load_save(path, number):
+    """Kaydı ayrı süreçte okutur. Okuma başarısız olursa açık kariyer olduğu gibi kalır."""
+    global CAREER, STORE
+    career = None
+    try:
+        with parts(path) as stream:
+            data = pickle.load(stream)
+            if isinstance(data, tuple):
+                raise InputError(data[1])
+            career = Career(data)
+            kept = store.Store(career)
+            store.FOLDER.mkdir(parents=True, exist_ok=True)
+            LAST_SAVE.write_text(str(path), encoding="utf-8")
+            with LOCK:
+                CAREER, STORE = career, kept
+                STATE.update(status="ready", message="", path=str(path), notice="", load=number)
+            # Binlerce kalıcı nesneyi her çöp toplamada yeniden taramak aramaları yavaşlatır.
+            gc.collect()
+            gc.freeze()
+            data = pickle.load(stream)
+            with LOCK:
+                career.add_leagues(data if isinstance(data, dict) else {"leagues": {}, "members": {}, "failed": True})
     except Exception as error:
+        if not isinstance(error, (InputError, EOFError, pickle.UnpicklingError)):
+            traceback.print_exc()
+        text = str(error) if isinstance(error, InputError) else "Kayıt okunamadı. Dosya bozuk olabilir; oyundan yeniden kaydedip dene."
         with LOCK:
-            PLAYERS, BY_ID, FINANCES = [], {}, []
-            STATE.clear()
-            STATE.update(app="fm-kariyer", status="error", path=str(path), message=str(error))
+            if career is not None and CAREER is career:
+                career.add_leagues({"leagues": {}, "members": {}, "failed": True})
+            elif CAREER is not None:
+                STATE.update(status="ready", message="", notice=f"{path.name} açılamadı: {text} Önceki kariyer açık kaldı.")
+            else:
+                STATE.update(status="error", message=text, path=str(path))
 
 
-def begin_load(path):
-    path = Path(path).expanduser()
+def begin_load(value):
+    path = Path(value)
     if path.suffix.lower() != ".fm" or not path.is_file():
-        raise ValueError("Mevcut bir .fm kayıt dosyası seç.")
+        raise InputError("Mevcut bir .fm kayıt dosyası seç.")
     with LOCK:
-        if STATE["status"] == "loading":
-            raise ValueError("Kayıt hâlâ okunuyor; bitmesini bekle.")
-        STATE.clear()
-        STATE.update(app="fm-kariyer", status="loading", path=str(path), message="Kadro, sözleşmeler ve finans geçmişi okunuyor…")
-    threading.Thread(target=load_save, args=(path,), daemon=True).start()
+        if STATE["status"] == "loading" or (CAREER and not CAREER.leagues_ready):
+            raise InputError("Kayıt hâlâ okunuyor; bitmesini bekle.")
+        STATE.update(status="loading", message="Oyuncular, sözleşmeler ve finans geçmişi okunuyor…", notice="")
+        number = STATE["load"] + 1
+    threading.Thread(target=load_save, args=(path, number), daemon=True).start()
+
+
+def open_last():
+    """İlk sayfa isteğinde son kaydı açar. İkinci kez başlatılan kopya sayfa istemez, kaydı da boşuna okumaz."""
+    with LOCK:
+        if STATE["status"] != "empty" or STATE["load"] or not LAST_SAVE.is_file():
+            return
+        try:
+            begin_load(LAST_SAVE.read_text(encoding="utf-8"))
+        except (InputError, OSError, ValueError):
+            STATE["message"] = "Son açtığın kayıt yerinde yok. “Kayıt aç” ile yeni bir kayıt seç."
+
+
+# --- API -----------------------------------------------------------------------------
+
+
+def state():
+    result = {**STATE, "settings": SETTINGS}
+    if STATE["status"] == "ready":
+        result.update(date=CAREER.date, build=CAREER.build, players=len(CAREER.players), managed=CAREER.managed, club=CAREER.manager, leagues_ready=CAREER.leagues_ready,
+                      missing=CAREER.missing, warnings=len(CAREER.warnings), budget=CAREER.budget(), squad=[CAREER.row(p) for p in sorted(CAREER.squad(), key=lambda p: -p.ca)])
+    return result
+
+
+GET = {
+    "/api/options": lambda args: CAREER.options(),
+    "/api/players": lambda args: CAREER.search(args),
+    "/api/player": lambda args: CAREER.profile(CAREER.player(args.get("id"))),
+    "/api/compare": lambda args: [CAREER.profile(p) for p in CAREER.several(args)],
+    "/api/scout": lambda args: scout.scout(CAREER, args, SETTINGS),
+    "/api/replacements": lambda args: scout.replacements(CAREER, args, SETTINGS),
+    "/api/squad": lambda args: squad.analyse(CAREER),
+    "/api/lists": lambda args: STORE.lists(),
+    "/api/finances": lambda args: CAREER.finances(),
+}
+
+
+def set_club(body):
+    STORE.select_club(body.get("id"))
+    return state()
+
+
+def set_settings(body):
+    global SETTINGS
+    SETTINGS = store.save_settings(body)
+    return SETTINGS
+
+
+def set_plan(body):
+    STORE.set_plan(squad.check_plan(CAREER, body))
+    return squad.analyse(CAREER)
+
+
+POST = {"/api/club": set_club, "/api/plan": set_plan, "/api/lists": lambda body: STORE.change(body)}
+
+
+def dialog(kind, **options):
+    """Windows dosya penceresi. tkinter kendi sürecinde çalışır; uygulama beklerken donmaz."""
+    code = ("import json,sys,tkinter as t;from tkinter import filedialog as f;r=t.Tk();r.withdraw();r.attributes('-topmost',True);"
+            "print(getattr(f,sys.argv[1])(**json.loads(sys.argv[2])));r.destroy()")
+    result = subprocess.run([sys.executable, "-X", "utf8", "-c", code, kind, json.dumps(options)], capture_output=True, text=True, encoding="utf-8", **HIDDEN)
+    if result.returncode:
+        raise InputError("Dosya penceresi açılamadı.")
+    return result.stdout.strip()
+
+
+def save_export(body):
+    kind, form, args = body.get("kind"), body.get("format"), body.get("args") or {}
+    if kind not in export.KINDS or not isinstance(args, dict):
+        raise InputError("Geçersiz dışa aktarma türü.")
+    with LOCK:
+        if CAREER is None:
+            raise InputError("Önce bir kayıt aç.")
+        info = export.metadata(CAREER, SETTINGS)
+        data = export.render(export.build(CAREER, STORE, SETTINGS, kind, {k: str(v) for k, v in args.items()}), info, form)
+    club = "".join(c for c in info["Kariyer kulübü"] if c not in '<>:"/\\|?*')
+    path = dialog("asksaveasfilename", title="Dışa aktar", defaultextension="." + form, filetypes=[[form.upper(), "*." + form]],
+                  initialfile=f"{club} {export.KINDS[kind]} {info['Kariyer tarihi']}.{form}")
+    if not path:
+        return {"saved": None}
+    try:
+        Path(path).write_bytes(data)
+    except OSError:
+        raise InputError("Dosya yazılamadı. Aynı dosya başka bir programda açıksa kapatıp yeniden dene.") from None
+    return {"saved": Path(path).name}
 
 
 class Handler(BaseHTTPRequestHandler):
+    server_version, sys_version = "FMKariyer", ""
+    timeout = 60
+
     def log_message(self, *args):
         pass
 
     def respond(self, value, status=200):
-        data = json.dumps(value, ensure_ascii=False, default=str).encode("utf-8")
+        self.send(json.dumps(value, ensure_ascii=False, default=self.encode).encode("utf-8"), "application/json; charset=utf-8", status)
+
+    @staticmethod
+    def encode(value):
+        if isinstance(value, date):
+            return value.isoformat()
+        raise TypeError(type(value))
+
+    def send(self, data, kind, status=200, headers=()):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                            ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"), *headers):
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
+    def allowed(self):
+        """Yalnız kendi penceremiz: doğru adres, varsa doğru kaynak ve bu açılışın anahtarı."""
+        home = f"127.0.0.1:{self.server.server_address[1]}"
+        if self.headers.get("Host") != home or self.headers.get("Origin") not in (None, f"http://{home}"):
+            return False
+        cookie = SimpleCookie(self.headers.get("Cookie") or "").get("fm")
+        return cookie is not None and secrets.compare_digest(cookie.value.encode(), TOKEN.encode())
+
+    def handle_safely(self, work):
+        try:
+            work()
+        except InputError as error:
+            self.respond({"error": str(error)}, 400)
+        except ConnectionError:
+            pass  # Pencere yanıtı beklemeden kapandı.
+        except Exception:
+            traceback.print_exc()
+            self.respond({"error": "Beklenmeyen bir hata oluştu. Kaydı yeniden okumayı dene."}, 500)
+
     def do_GET(self):
-        route = urlsplit(self.path)
-        args = {key: values[0] for key, values in parse_qs(route.query).items()}
-        if route.path in ("/", "/index.html"):
-            data = (ROOT / "index.html").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        if route.path in ("/assets/icon.webp", "/assets/mascot.webp", "/assets/fm-kariyer.ico"):
-            data = (ROOT / route.path[1:]).read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "image/x-icon" if route.path.endswith(".ico") else "image/webp")
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        with LOCK:
-            if route.path == "/api/state":
-                return self.respond(STATE)
-            if route.path == "/api/finances":
-                return self.respond(FINANCES)
-            if STATE["status"] != "ready":
-                return self.respond({"error": "Önce bir kayıt yükle."}, 409)
-            if route.path == "/api/player":
-                try:
-                    player = BY_ID.get(int(args.get("id", "0")))
-                except ValueError:
-                    return self.respond({"error": "Geçersiz oyuncu kimliği."}, 400)
-                if not player:
-                    return self.respond({"error": "Oyuncu bulunamadı."}, 404)
-                return self.respond({**compact(player), "attributes": asdict(player.attributes),
-                                     "position_ratings": asdict(player.positions), "value": player.transfer_value,
-                                     "contract": asdict(player.contract) if player.contract else None})
-            if route.path == "/api/players":
-                try:
-                    results = PLAYERS
-                    if args.get("scope") == "squad":
-                        results = [p for p in results if STATE["club_id"] is not None and p.club_uid == STATE["club_id"]]
-                    query = normalize(args.get("q", ""))
-                    if query:
-                        results = [p for p in results if query in normalize((p.name or "") + " " + (p.club_name or ""))]
-                    position = args.get("position", "")
-                    if position:
-                        if position not in fmsave.Positions.__dataclass_fields__:
-                            raise ValueError("Geçersiz mevki.")
-                        results = [p for p in results if getattr(p.positions, position) >= 15]
-                    for key, field, condition in [("max_age", "age", lambda a, b: a <= b), ("min_ca", "ca", lambda a, b: a >= b), ("max_wage", "wage", lambda a, b: a <= b)]:
-                        if args.get(key):
-                            limit = int(args[key])
-                            def matches(p):
-                                value = p.age if field == "age" else p.ability.current if field == "ca" else p.contract.wage if p.contract else None
-                                return value is not None and condition(value, limit)
-                            results = [p for p in results if matches(p)]
-                    if args.get("better_than"):
-                        baseline = BY_ID.get(int(args["better_than"]))
-                        if baseline:
-                            results = [p for p in results if p.ability.current > baseline.ability.current and p.uid != baseline.uid]
-                    sort = args.get("sort", "ca")
-                    value = {"wage": lambda p: p.contract.wage if p.contract else None, "age": lambda p: p.age,
-                             "name": lambda p: normalize(p.name or "") or None, "pa": lambda p: p.ability.potential,
-                             "contract": lambda p: p.contract.end if p.contract else None}.get(sort, lambda p: p.ability.current)
-                    descending = args.get("dir", "asc" if sort in ("wage", "age", "name", "contract") else "desc") == "desc"
-                    results = sorted(results, key=lambda p: -p.ability.current)
-                    # Değeri bilinmeyen oyuncular iki yönde de sonda kalır.
-                    results = (sorted((p for p in results if value(p) is not None), key=value, reverse=descending)
-                               + [p for p in results if value(p) is None])
-                    page = max(0, int(args.get("page", "0")))
-                    return self.respond({"total": len(results), "page": page, "rows": [compact(p) for p in results[page * 60:page * 60 + 60]]})
-                except ValueError:
-                    return self.respond({"error": "Geçersiz filtre. Sayı alanlarına tam sayı yaz."}, 400)
-        self.respond({"error": "Bulunamadı"}, 404)
+        self.handle_safely(self.get)
 
     def do_POST(self):
-        origin = self.headers.get("Origin")
-        if origin and origin != f"http://127.0.0.1:{PORT}":
+        self.handle_safely(self.post)
+
+    def get(self):
+        route = urlsplit(self.path)
+        args = {key: values[0] for key, values in parse_qs(route.query, max_num_fields=60).items()}
+        if route.path == "/" and secrets.compare_digest(args.get("anahtar", "").encode(), TOKEN.encode()):
+            return self.send(b"", "text/plain", 303, [("Set-Cookie", f"fm={TOKEN}; HttpOnly; SameSite=Strict; Path=/"), ("Location", "/")])
+        if not self.allowed():
+            return self.respond({"error": "Bu adres yalnız FM Kariyer penceresinden açılır."}, 403)
+        if route.path in FILES:
+            if route.path == "/":
+                open_last()
+            name, kind = FILES[route.path]
+            return self.send((ROOT / name).read_bytes(), kind)
+        with LOCK:
+            if route.path == "/api/state":
+                return self.respond(state())
+            if route.path not in GET:
+                return self.respond({"error": "Bulunamadı."}, 404)
+            if STATE["status"] != "ready":
+                return self.respond({"error": "Önce bir kayıt aç."}, 409)
+            result = GET[route.path](args)
+        self.respond(result)
+
+    def post(self):
+        if not self.allowed():
             return self.respond({"error": "İstek kaynağı kabul edilmedi."}, 403)
+        size = self.headers.get("Content-Length", "")
+        if self.headers.get_content_type() != "application/json" or not size.isdigit() or not 0 < int(size) <= 16384:
+            raise InputError("Geçersiz istek.")
         try:
-            if self.headers.get("Content-Type") != "application/json":
-                raise ValueError("JSON istek gerekli.")
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192:
-                raise ValueError("Geçersiz istek boyutu.")
-            body = json.loads(self.rfile.read(size))
-            if self.path == "/api/load":
-                begin_load(body["path"])
-                return self.respond({"ok": True})
-            if self.path == "/api/browse":
-                chooser = "import tkinter as t;from tkinter import filedialog;r=t.Tk();r.withdraw();r.attributes('-topmost',True);print(filedialog.askopenfilename(title='FM26 kayıt dosyasını seç',filetypes=[('FM kaydı','*.fm')]));r.destroy()"
-                result = subprocess.run([sys.executable, "-X", "utf8", "-c", chooser], capture_output=True, text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-                if result.returncode:
-                    raise ValueError("Dosya seçici açılamadı; dosya yolunu kullanabilirsin.")
-                return self.respond({"path": result.stdout.strip()})
-            self.respond({"error": "Bulunamadı"}, 404)
-        except (ValueError, KeyError, OSError) as error:
-            self.respond({"error": str(error)}, 400)
+            body = json.loads(self.rfile.read(int(size)))
+        except ValueError:
+            raise InputError("Geçersiz istek.") from None
+        if not isinstance(body, dict):
+            raise InputError("Geçersiz istek.")
+        if self.path == "/api/load":
+            begin_load(str(body.get("path", "")))
+            return self.respond({"ok": True})
+        if self.path == "/api/browse":
+            return self.respond({"path": dialog("askopenfilename", title="FM26 kayıt dosyasını seç", filetypes=[["FM kaydı", "*.fm"]])})
+        if self.path == "/api/export":
+            return self.respond(save_export(body))
+        with LOCK:
+            if self.path == "/api/settings":
+                return self.respond(set_settings(body))
+            if self.path not in POST:
+                return self.respond({"error": "Bulunamadı."}, 404)
+            if STATE["status"] != "ready":
+                return self.respond({"error": "Önce bir kayıt aç."}, 409)
+            result = POST[self.path](body)
+        self.respond(result)
 
 
-def open_window():
-    return subprocess.Popen([str(ROOT / "pencere" / "FM Kariyer.exe"), f"http://127.0.0.1:{PORT}"])
+def stop_reader():
+    if READER and READER.poll() is None:
+        READER.kill()
+
+
+def main():
+    global PORT
+    # Boş bir bağlantı noktasını Windows seçer; sabit bir numara başka programlarla çakışabilirdi.
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    PORT = server.server_address[1]
+    address = f"http://127.0.0.1:{PORT}/?anahtar={TOKEN}"
+    if ARGS.no_browser:
+        print(address, flush=True)
+    else:
+        # Pencere zaten açıksa yeni süreç onu öne getirip hemen kapanır; bu kopya da kapanır.
+        window = subprocess.Popen([str(ROOT / "pencere" / "FM Kariyer.exe"), address])
+        threading.Thread(target=lambda: (window.wait(), server.shutdown()), daemon=True).start()
+    try:
+        server.serve_forever()
+    finally:
+        stop_reader()
+        server.server_close()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
-    args = parser.parse_args()
-    # Windows, SO_REUSEADDR açıkken aynı porta ikinci bir kopyanın bağlanmasına izin verir.
-    ThreadingHTTPServer.allow_reuse_address = False
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/state", timeout=2) as response:
-                if json.load(response).get("app") != "fm-kariyer":
-                    raise RuntimeError("8766 bağlantı noktası başka bir uygulama tarafından kullanılıyor.")
-            if not args.no_browser:
-                open_window()  # Pencere zaten açıksa onu öne getirir.
-            sys.exit(0)
-        except Exception:
-            raise RuntimeError("Uygulama başlatılamadı: 8766 bağlantı noktası kullanımda.")
-    if LAST_SAVE.is_file():
-        last = Path(LAST_SAVE.read_text(encoding="utf-8"))
-        if last.is_file():
-            begin_load(last)
-    if not args.no_browser:
-        window = open_window()
-        threading.Thread(target=lambda: (window.wait(), server.shutdown()), daemon=True).start()
-    try:
-        server.serve_forever()
-    finally:
-        server.server_close()
+    parser.add_argument("--oku", nargs=3, metavar=("KAYIT", "ONBELLEK", "ANAHTAR"))
+    ARGS = parser.parse_args()
+    if ARGS.oku:
+        gc.disable()  # Kısa ömürlü süreç: çöp toplamak okumayı yavaşlatır.
+        from core import reader
+        reader.send(ARGS.oku[0], sys.stdout.buffer, *ARGS.oku[1:])
+    else:
+        main()

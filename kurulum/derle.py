@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as temp:
                 out.write(file, f"python/{file.name}")
         for name in ("app.py", "index.html"):
             out.write(ROOT / name, name)
-        for folder in ("assets", "vendor"):
+        for folder in ("assets", "arayuz", "core", "veri", "vendor"):
             for file in (ROOT / folder).rglob("*"):
                 if file.is_file() and "__pycache__" not in file.parts:
                     out.write(file, file.relative_to(ROOT))

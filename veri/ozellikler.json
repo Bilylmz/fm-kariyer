@@ -1,0 +1,6 @@
+{
+  "Teknik": {"corners": "Korner", "crossing": "Orta yapma", "dribbling": "Top sürme", "finishing": "Bitiricilik", "first_touch": "İlk kontrol", "free_kick_taking": "Serbest vuruş", "heading": "Kafa vuruşu", "long_shots": "Uzaktan şut", "long_throws": "Uzun taç", "marking": "Markaj", "passing": "Pas", "penalty_taking": "Penaltı", "tackling": "Top kapma", "technique": "Teknik"},
+  "Kalecilik": {"aerial_reach": "Hava hakimiyeti", "command_of_area": "Alan hakimiyeti", "communication": "İletişim", "eccentricity": "Sıra dışılık", "handling": "Elle kontrol", "kicking": "Ayakla vuruş", "one_on_ones": "Bire bir", "punching": "Yumruklama", "reflexes": "Refleks", "rushing_out": "Kaleden çıkma", "throwing": "Elle oyun kurma"},
+  "Zihinsel": {"aggression": "Agresiflik", "anticipation": "Önsezi", "bravery": "Cesaret", "composure": "Soğukkanlılık", "concentration": "Konsantrasyon", "decisions": "Karar alma", "determination": "Kararlılık", "flair": "Özel yetenek", "leadership": "Liderlik", "off_the_ball": "Topsuz alan", "positioning": "Pozisyon alma", "teamwork": "Takım oyunu", "vision": "Vizyon", "work_rate": "Çalışkanlık"},
+  "Fiziksel": {"acceleration": "Hızlanma", "agility": "Çeviklik", "balance": "Denge", "jumping_reach": "Zıplama", "natural_fitness": "Vücut zindeliği", "pace": "Hız", "stamina": "Dayanıklılık", "strength": "Güç"}
+}

@@ -32,7 +32,7 @@ static class Program
             if (!first) { ShowExisting(); return; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainWindow(args.Length > 0 ? args[0] : "http://127.0.0.1:8766"));
+            if (args.Length > 0) Application.Run(new MainWindow(args[0]));
         }
     }
 

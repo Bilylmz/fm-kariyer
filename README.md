@@ -1,6 +1,13 @@
 # FM Kariyer
 
-Football Manager 26 kayıt dosyasını salt okunur açan yerel kariyer ve oyuncu arama aracı. Kadro, oyuncu arama, karşılaştırma ve yıllık finans geçmişi ekranları vardır. Arayüz [ILAI Studios](https://studios.ilaisec.com) temasını kullanır.
+Football Manager 26 kayıt dosyasını salt okunur açan yerel scouting ve kariyer aracı. Arayüz [ILAI Studios](https://studios.ilaisec.com) temasını kullanır.
+
+- **Genel bakış:** en iyi on bir, yedekler, mevki derinliği, yaş ve maaş dağılımı, gerekçeli transfer öncelikleri
+- **Kadro ve oyuncu arama:** ülke, lig, uyruk, mevki, yaş, CA, PA, değer, maaş, sözleşme, ayak ve özellik filtreleri
+- **Akıllı scout:** kalitesine göre değeri ve maaşı düşük oyuncular, sekiz ayrı sıralama, kadrondaki bir oyuncudan daha iyisini bulma
+- **Karşılaştırma, transfer listeleri, finans ve maliyet hesabı, CSV ve JSON dışa aktarma**
+
+Her şey bu bilgisayarda çalışır; internet, hesap ya da yapay zekâ servisi kullanılmaz. Puanlar FM Kariyer'in kendi hesabıdır, oyunun resmî puanı değildir. Nasıl hesaplandıkları ve kayıttan okunamayan bilgiler: [docs/PUANLAMA.md](docs/PUANLAMA.md).
 
 ## Kurulum
 
@@ -12,9 +19,10 @@ Dosya dijital imzalı olmadığı için Windows uyarı gösterebilir: "Ek bilgi"
 
 ```
 python app.py
+python -X utf8 -m unittest discover tests
 python kurulum/derle.py
 ```
 
-İlk komut uygulamayı açar, ikincisi `kurulum/FM Kariyer Kur.exe` dosyasını üretir (Python 3.14, Windows). Uygulama kendi penceresinde, internetsiz ve hesapsız çalışır; pencere kapanınca uygulama da kapanır. Pencerenin kaynağı `pencere/Pencere.cs`, kurulumun kaynağı `kurulum/Kur.cs` dosyasıdır. `Baslat.vbs` içindeki Python yolu geliştirme bilgisayarına göredir.
+İlk komut uygulamayı açar, ikincisi testleri çalıştırır, üçüncüsü `kurulum/FM Kariyer Kur.exe` dosyasını üretir (Python 3.14, Windows). Sunucu `app.py`, hesaplar `core/`, arayüz `index.html` ve `arayuz/`, puanlama ağırlıkları `veri/puanlama.json` içindedir. Listeler ve ayarlar `%LOCALAPPDATA%\FM Kariyer` klasöründe tutulur. Uygulama kendi penceresinde, internetsiz ve hesapsız çalışır; pencere kapanınca uygulama da kapanır. Pencerenin kaynağı `pencere/Pencere.cs`, kurulumun kaynağı `kurulum/Kur.cs` dosyasıdır. `Baslat.vbs` içindeki Python yolu geliştirme bilgisayarına göredir.
 
 Kayıt okuyucu: `vendor/fmsave` (MIT, bkz. `vendor/FMSAVE-LICENSE.txt`). Kurulumdaki Python'un lisansı `python/LICENSE.txt` dosyasındadır.

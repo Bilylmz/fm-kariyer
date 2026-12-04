@@ -1,0 +1,131 @@
+{
+  "aciklama": "FM Kariyer'in kendi puanlaması. Football Manager'ın resmî rol puanı değildir. Ağırlıklar burada değiştirilebilir; uygulama yeniden açılınca geçerli olur. Ayrıntı: docs/PUANLAMA.md",
+
+  "yeterlilik": {
+    "aciklama": "Oyuncunun mevki notu (1-20) en az bu değerse rol puanı karşısındaki katsayıyla çarpılır.",
+    "basamaklar": [[18, 1.0], [15, 0.97], [12, 0.92], [9, 0.82], [5, 0.65], [1, 0.4]]
+  },
+
+  "kalite": {
+    "aciklama": "Kalite = rol puanı ile CA'nın (200 üzerinden yüzdeye çevrilmiş) ağırlıklı ortalaması.",
+    "rol_puani": 0.75,
+    "ca": 0.25
+  },
+
+  "firsat": {
+    "aciklama": "Fırsat = 100 x kalite^a x ucuzluk^b x (taban + (1-taban) x ek puan). Çarpım olduğu için düşük kalite, düşük fiyatla telafi edilemez.",
+    "kalite_ussu": 0.6,
+    "ucuzluk_ussu": 0.4,
+    "ek_puan_disi": 0.8,
+    "kalite_tampon": 6,
+    "ucuzluk_kat": 8,
+    "deger_payi": 0.65,
+    "maas_payi": 0.35,
+    "ek_yas": 0.5,
+    "ek_potansiyel": 0.25,
+    "ek_sozlesme": 0.25,
+    "yas_dususu": 28,
+    "kaleci_yas_dususu": 31,
+    "yas_sifir": 10
+  },
+
+  "siralama": {
+    "aciklama": "Akıllı Scout sıralamalarının sınırları.",
+    "en_az_mevki_notu": 12,
+    "genc_yas": 21,
+    "potansiyel_yas": 23,
+    "hazir_yas": 30,
+    "kaleci_hazir_yas": 34,
+    "sozlesme_ay": 12,
+    "itibar_payi": 500,
+    "genc_paylari": {"potansiyel": 0.5, "kalite": 0.3, "ucuzluk": 0.2}
+  },
+
+  "oncelik": {
+    "aciklama": "Kadro analizindeki transfer önceliği puanları.",
+    "ortalama_alti": 1.0,
+    "yedek_farki": 0.3,
+    "yedek_siniri": 8,
+    "yedek_yok": 5,
+    "yas": 31,
+    "kaleci_yas": 34,
+    "yas_puani": 3,
+    "sozlesme_puani": 4,
+    "kiralik_puani": 4
+  },
+
+  "gruplar": {
+    "Kaleci": ["gk"],
+    "Stoper": ["sw", "dc"],
+    "Bek": ["dl", "dr", "wbl", "wbr"],
+    "Orta saha": ["dm", "mc"],
+    "Kanat": ["ml", "mr", "aml", "amr"],
+    "Ofansif orta saha": ["amc"],
+    "Santrfor": ["stc"]
+  },
+
+  "mevkiler": {
+    "gk": {"ad": "Kaleci", "kisa": "KL", "roller": ["kaleci", "supuren_kaleci", "pasor_kaleci"]},
+    "sw": {"ad": "Libero", "kisa": "LB", "roller": ["kapatan_stoper", "pasor_stoper"]},
+    "dc": {"ad": "Stoper", "kisa": "STP", "roller": ["stoper", "pasor_stoper", "sert_stoper", "kapatan_stoper"]},
+    "dl": {"ad": "Sol bek", "kisa": "SLB", "roller": ["bek", "hucumcu_bek", "savunmaci_bek", "ters_bek"]},
+    "dr": {"ad": "Sağ bek", "kisa": "SĞB", "roller": ["bek", "hucumcu_bek", "savunmaci_bek", "ters_bek"]},
+    "wbl": {"ad": "Sol kanat bek", "kisa": "SLKB", "roller": ["hucumcu_bek", "bek", "ters_bek"]},
+    "wbr": {"ad": "Sağ kanat bek", "kisa": "SĞKB", "roller": ["hucumcu_bek", "bek", "ters_bek"]},
+    "dm": {"ad": "Defansif orta saha", "kisa": "DOS", "roller": ["on_libero", "derin_oyun_kurucu", "top_kazanan", "iki_yonlu"]},
+    "ml": {"ad": "Sol orta saha", "kisa": "SLO", "roller": ["kanat_orta_saha", "kanat"]},
+    "mr": {"ad": "Sağ orta saha", "kisa": "SĞO", "roller": ["kanat_orta_saha", "kanat"]},
+    "mc": {"ad": "Merkez orta saha", "kisa": "MO", "roller": ["merkez_orta_saha", "iki_yonlu", "derin_oyun_kurucu", "ileri_oyun_kurucu", "top_kazanan"]},
+    "aml": {"ad": "Sol kanat", "kisa": "SLK", "roller": ["kanat", "ice_kat_eden", "ters_kanat"]},
+    "amr": {"ad": "Sağ kanat", "kisa": "SĞK", "roller": ["kanat", "ice_kat_eden", "ters_kanat"]},
+    "amc": {"ad": "Ofansif orta saha", "kisa": "OOS", "roller": ["ofansif_orta_saha", "ileri_oyun_kurucu", "golge_forvet"]},
+    "stc": {"ad": "Santrfor", "kisa": "SNT", "roller": ["santrfor", "firsatci_golcu", "hedef_adam", "kanal_forveti", "derin_forvet"]}
+  },
+
+  "roller": {
+    "kaleci": {"ad": "Kaleci", "fm": ["Goalkeeper"], "agirliklar": {"reflexes": 5, "handling": 5, "one_on_ones": 4, "aerial_reach": 4, "positioning": 4, "command_of_area": 3, "concentration": 3, "agility": 4, "communication": 2, "decisions": 2, "anticipation": 2, "kicking": 1}},
+    "supuren_kaleci": {"ad": "Süpüren kaleci", "fm": ["Sweeper Keeper"], "agirliklar": {"reflexes": 4, "one_on_ones": 5, "rushing_out": 5, "command_of_area": 4, "handling": 3, "agility": 3, "anticipation": 4, "composure": 3, "decisions": 3, "positioning": 3, "kicking": 3, "first_touch": 2, "passing": 2, "acceleration": 2, "concentration": 3}},
+    "pasor_kaleci": {"ad": "Pasör kaleci", "fm": ["Ball-Playing Goalkeeper"], "agirliklar": {"reflexes": 4, "handling": 4, "kicking": 4, "passing": 4, "first_touch": 3, "composure": 3, "throwing": 3, "one_on_ones": 3, "positioning": 3, "agility": 3, "decisions": 3, "vision": 2, "concentration": 2, "aerial_reach": 2}},
+
+    "stoper": {"ad": "Stoper", "fm": ["Centre-Back"], "agirliklar": {"marking": 5, "tackling": 5, "positioning": 5, "heading": 4, "jumping_reach": 4, "strength": 4, "anticipation": 4, "concentration": 4, "bravery": 2, "decisions": 3, "composure": 2, "pace": 3, "acceleration": 2}},
+    "pasor_stoper": {"ad": "Pasör stoper", "fm": ["Ball-Playing Centre-Back", "Advanced Centre-Back"], "agirliklar": {"marking": 4, "tackling": 4, "positioning": 4, "passing": 4, "composure": 4, "first_touch": 3, "technique": 2, "vision": 3, "decisions": 3, "heading": 3, "jumping_reach": 3, "strength": 3, "anticipation": 3, "concentration": 3, "pace": 3}},
+    "sert_stoper": {"ad": "Sert stoper", "fm": ["No-Nonsense Centre-Back", "Stopping Centre-Back"], "agirliklar": {"marking": 5, "tackling": 5, "heading": 5, "jumping_reach": 5, "strength": 5, "bravery": 4, "aggression": 3, "positioning": 4, "concentration": 3, "anticipation": 2, "determination": 2}},
+    "kapatan_stoper": {"ad": "Kapatan stoper", "fm": ["Covering Centre-Back"], "agirliklar": {"positioning": 5, "anticipation": 5, "pace": 5, "acceleration": 4, "marking": 4, "tackling": 4, "concentration": 4, "decisions": 4, "composure": 3, "jumping_reach": 2, "strength": 2, "heading": 2}},
+
+    "bek": {"ad": "Bek", "fm": ["Full-Back"], "agirliklar": {"pace": 5, "acceleration": 5, "stamina": 4, "tackling": 4, "positioning": 4, "marking": 4, "work_rate": 4, "crossing": 4, "anticipation": 3, "concentration": 3, "decisions": 3, "teamwork": 3, "passing": 2, "first_touch": 2, "technique": 2}},
+    "hucumcu_bek": {"ad": "Hücumcu bek", "fm": ["Wing-Back"], "agirliklar": {"pace": 5, "acceleration": 5, "stamina": 5, "crossing": 5, "work_rate": 5, "dribbling": 4, "off_the_ball": 3, "technique": 3, "tackling": 3, "positioning": 2, "marking": 2, "first_touch": 3, "teamwork": 3, "decisions": 2}},
+    "savunmaci_bek": {"ad": "Savunmacı bek", "fm": [], "agirliklar": {"marking": 5, "tackling": 5, "positioning": 5, "pace": 4, "acceleration": 4, "concentration": 4, "anticipation": 4, "strength": 3, "stamina": 3, "work_rate": 3, "heading": 2, "decisions": 3, "jumping_reach": 2}},
+    "ters_bek": {"ad": "Ters bek", "fm": ["Inverted Full-Back", "Inverted Wing-Back"], "agirliklar": {"passing": 4, "first_touch": 4, "tackling": 4, "positioning": 4, "decisions": 4, "composure": 3, "pace": 3, "acceleration": 4, "stamina": 3, "work_rate": 3, "technique": 3, "vision": 2, "marking": 3, "anticipation": 3, "teamwork": 3}},
+
+    "on_libero": {"ad": "Defansif orta saha", "fm": ["Defensive Midfielder"], "agirliklar": {"tackling": 5, "positioning": 5, "anticipation": 4, "concentration": 4, "marking": 4, "decisions": 4, "work_rate": 4, "teamwork": 4, "stamina": 3, "strength": 3, "passing": 3, "composure": 2, "aggression": 2, "first_touch": 2}},
+    "top_kazanan": {"ad": "Top kazanan orta saha", "fm": ["Pressing Defensive Midfielder", "Pressing Central Midfielder"], "agirliklar": {"tackling": 5, "work_rate": 5, "stamina": 5, "aggression": 4, "anticipation": 4, "teamwork": 4, "bravery": 3, "strength": 3, "marking": 3, "positioning": 3, "pace": 3, "acceleration": 3, "agility": 2, "concentration": 2}},
+    "derin_oyun_kurucu": {"ad": "Derin oyun kurucu", "fm": ["Deep-Lying Playmaker"], "agirliklar": {"passing": 5, "vision": 5, "technique": 4, "decisions": 5, "first_touch": 5, "composure": 5, "teamwork": 3, "anticipation": 3, "positioning": 3, "concentration": 2, "balance": 2, "tackling": 2}},
+    "ileri_oyun_kurucu": {"ad": "İleri oyun kurucu", "fm": ["Advanced Playmaker"], "agirliklar": {"passing": 5, "vision": 5, "technique": 5, "decisions": 4, "first_touch": 5, "composure": 4, "off_the_ball": 4, "flair": 3, "dribbling": 3, "agility": 3, "teamwork": 3, "acceleration": 2, "anticipation": 2}},
+    "merkez_orta_saha": {"ad": "Merkez orta saha", "fm": ["Central Midfielder"], "agirliklar": {"passing": 5, "first_touch": 4, "decisions": 4, "teamwork": 4, "work_rate": 4, "stamina": 4, "tackling": 3, "positioning": 3, "technique": 3, "vision": 3, "anticipation": 3, "composure": 3, "off_the_ball": 2, "concentration": 2}},
+    "iki_yonlu": {"ad": "İki yönlü orta saha", "fm": ["Box-to-Box Midfielder"], "agirliklar": {"stamina": 5, "work_rate": 5, "passing": 4, "tackling": 4, "off_the_ball": 4, "teamwork": 4, "first_touch": 3, "decisions": 3, "pace": 3, "acceleration": 3, "strength": 3, "finishing": 2, "long_shots": 2, "anticipation": 3, "positioning": 3}},
+
+    "kanat_orta_saha": {"ad": "Kanat orta saha", "fm": ["Wide Midfielder", "Tracking Winger"], "agirliklar": {"crossing": 4, "work_rate": 5, "stamina": 4, "teamwork": 4, "passing": 4, "pace": 4, "acceleration": 4, "first_touch": 3, "technique": 3, "decisions": 3, "tackling": 3, "positioning": 3, "off_the_ball": 3, "dribbling": 3}},
+    "kanat": {"ad": "Kanat", "fm": ["Winger"], "agirliklar": {"pace": 5, "acceleration": 5, "dribbling": 5, "crossing": 5, "technique": 4, "agility": 4, "first_touch": 3, "off_the_ball": 3, "balance": 2, "flair": 2, "stamina": 3, "work_rate": 3, "decisions": 2}},
+    "ice_kat_eden": {"ad": "İçe kat eden forvet", "fm": ["Inside Forward"], "agirliklar": {"finishing": 5, "dribbling": 5, "acceleration": 5, "pace": 5, "off_the_ball": 5, "composure": 4, "first_touch": 4, "technique": 4, "agility": 3, "anticipation": 3, "long_shots": 2, "balance": 2, "flair": 2}},
+    "ters_kanat": {"ad": "Ters kanat", "fm": ["Inverted Winger"], "agirliklar": {"dribbling": 5, "passing": 4, "technique": 5, "acceleration": 5, "pace": 4, "agility": 4, "first_touch": 4, "vision": 3, "off_the_ball": 3, "composure": 3, "decisions": 3, "long_shots": 3, "crossing": 2, "flair": 2}},
+
+    "ofansif_orta_saha": {"ad": "Ofansif orta saha", "fm": ["Attacking Midfielder", "Tracking Attacking Midfielder"], "agirliklar": {"first_touch": 5, "technique": 5, "passing": 4, "off_the_ball": 4, "vision": 4, "decisions": 4, "composure": 3, "long_shots": 3, "dribbling": 4, "finishing": 3, "flair": 3, "agility": 3, "acceleration": 3, "anticipation": 3}},
+    "golge_forvet": {"ad": "Gölge forvet", "fm": ["Shadow Striker"], "agirliklar": {"off_the_ball": 5, "finishing": 5, "acceleration": 5, "composure": 4, "anticipation": 4, "first_touch": 4, "pace": 4, "dribbling": 3, "technique": 3, "work_rate": 3, "stamina": 2, "decisions": 3, "agility": 3}},
+
+    "santrfor": {"ad": "Santrfor", "fm": ["Centre Forward"], "agirliklar": {"finishing": 5, "off_the_ball": 5, "composure": 5, "first_touch": 4, "anticipation": 4, "acceleration": 4, "pace": 3, "heading": 3, "technique": 3, "decisions": 3, "strength": 3, "jumping_reach": 2, "dribbling": 2}},
+    "firsatci_golcu": {"ad": "Fırsatçı golcü", "fm": ["Poacher"], "agirliklar": {"finishing": 6, "off_the_ball": 5, "composure": 5, "anticipation": 5, "acceleration": 4, "first_touch": 3, "pace": 3, "heading": 2, "decisions": 2, "technique": 2}},
+    "hedef_adam": {"ad": "Hedef adam", "fm": ["Target Forward"], "agirliklar": {"heading": 5, "jumping_reach": 5, "strength": 5, "finishing": 4, "bravery": 3, "balance": 3, "composure": 3, "off_the_ball": 3, "first_touch": 3, "aggression": 2, "teamwork": 3, "anticipation": 2}},
+    "kanal_forveti": {"ad": "Kanal forveti", "fm": ["Channel Forward"], "agirliklar": {"pace": 5, "acceleration": 5, "off_the_ball": 5, "finishing": 4, "dribbling": 4, "composure": 4, "work_rate": 3, "first_touch": 4, "stamina": 3, "agility": 3, "technique": 3, "anticipation": 3}},
+    "derin_forvet": {"ad": "Derin forvet", "fm": ["Deep-Lying Forward", "False Nine"], "agirliklar": {"first_touch": 5, "passing": 4, "technique": 4, "composure": 4, "off_the_ball": 4, "decisions": 4, "teamwork": 4, "finishing": 4, "vision": 3, "strength": 3, "balance": 2, "anticipation": 3}}
+  },
+
+  "dizilisler": {
+    "4-2-3-1": ["gk", "dr", "dc", "dc", "dl", "dm", "dm", "amr", "amc", "aml", "stc"],
+    "4-3-3": ["gk", "dr", "dc", "dc", "dl", "dm", "mc", "mc", "amr", "aml", "stc"],
+    "4-4-2": ["gk", "dr", "dc", "dc", "dl", "mr", "mc", "mc", "ml", "stc", "stc"],
+    "4-1-4-1": ["gk", "dr", "dc", "dc", "dl", "dm", "mr", "mc", "mc", "ml", "stc"],
+    "4-3-1-2": ["gk", "dr", "dc", "dc", "dl", "dm", "mc", "mc", "amc", "stc", "stc"],
+    "3-5-2": ["gk", "dc", "dc", "dc", "wbr", "wbl", "dm", "mc", "mc", "stc", "stc"],
+    "3-4-3": ["gk", "dc", "dc", "dc", "wbr", "wbl", "mc", "mc", "amr", "aml", "stc"]
+  }
+}

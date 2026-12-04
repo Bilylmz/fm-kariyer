@@ -16,6 +16,7 @@ static class Kur
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FM Kariyer";
 
     static readonly string Data = Path.Combine(Local, "FM Kariyer");
+    static readonly string Lists = Path.Combine(Data, "kariyerler");
     static readonly string Desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "FM Kariyer.lnk");
     static readonly string Menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FM Kariyer.lnk");
 
@@ -66,13 +67,27 @@ static class Kur
             Process.Start(new ProcessStartInfo(copy) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
             return;
         }
+        bool keep = false;
+        if (Directory.Exists(Lists))
+        {
+            DialogResult answer = MessageBox.Show("Transfer listelerin ve notların da silinsin mi?\n\nHayır dersen uygulamayı yeniden kurduğunda geri gelirler.", "FM Kariyer'i kaldır",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Cancel) return;
+            keep = answer == DialogResult.No;
+        }
         CloseRunning();
         DeleteFolder(Target);
-        DeleteFolder(Data);
+        if (keep) DeleteAllButLists(); else DeleteFolder(Data);
         File.Delete(Desktop);
         File.Delete(Menu);
         Registry.CurrentUser.DeleteSubKey(UninstallKey, false);
         MessageBox.Show("FM Kariyer kaldırıldı. Oyun kayıtlarına dokunulmadı.", "FM Kariyer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    static void DeleteAllButLists()
+    {
+        foreach (string folder in Directory.GetDirectories(Data)) if (folder != Lists) DeleteFolder(folder);
+        foreach (string file in Directory.GetFiles(Data)) File.Delete(file);
     }
 
     // Yeni kapanan pencerenin dosyaları birkaç saniye daha kilitli kalabilir.
