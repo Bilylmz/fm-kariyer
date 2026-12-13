@@ -13,7 +13,7 @@ Her şey bu bilgisayarda çalışır; internet, hesap ya da yapay zekâ servisi 
 
 [FM-Kariyer-Kur.exe dosyasını indir](https://github.com/Bilylmz/fm-kariyer/releases/latest/download/FM-Kariyer-Kur.exe) ve çift tıkla. Uygulama kurulur, masaüstüne kısayol eklenir ve pencere açılır; Python ya da başka bir şey indirmek gerekmez. İlk açılışta sağ üstteki "Kayıt aç" ile kayıt dosyanı seç, sonraki açılışlarda aynı kayıt kendiliğinden yüklenir.
 
-Dosya dijital imzalı olmadığı için Windows uyarı gösterebilir: "Ek bilgi" > "Yine de çalıştır". Yönetici izni istemez. Windows 10/11 (64 bit) ve Windows'taki WebView2 bileşenini kullanır. Kaldırmak için: Ayarlar > Uygulamalar > FM Kariyer.
+GitHub yükleyicisi dijital imzasızdır ve Windows SmartScreen uyarı gösterebilir. Kurulum yönetici izni istemez. Windows 10/11 (64 bit) ve Windows'taki WebView2 bileşenini kullanır. Ayarlar > Uygulamalar > FM Kariyer üzerinden kaldırılabilir. İmzalama ve MSIX durumu [Windows dağıtımı](docs/WINDOWS-DAGITIM.md) belgesindedir.
 
 ## Geliştirme
 
