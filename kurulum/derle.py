@@ -4,6 +4,7 @@ Uygulamayı ve onu çalıştıran Python'un gerekli parçalarını "FM Kariyer K
 kullanıcının ayrıca bir şey indirmesi gerekmez.
 """
 
+import argparse
 import os
 from pathlib import Path
 import py_compile
@@ -11,6 +12,14 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--layout", type=Path, help="MSIX için yükleyicisiz uygulama dosyalarını boş bir klasöre çıkar.")
+args = parser.parse_args()
+if args.layout is not None:
+    args.layout = args.layout.resolve()
+    if args.layout.exists() and (not args.layout.is_dir() or any(args.layout.iterdir())):
+        parser.error("--layout boş veya henüz mevcut olmayan bir klasör olmalı.")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -41,11 +50,13 @@ with tempfile.TemporaryDirectory() as temp:
                 out.write(compiled, name.with_suffix(".pyc"))
 
     remover = Path(temp) / "Kaldir.exe"
-    build(remover)
+    if args.layout is None:
+        build(remover)
 
     package = Path(temp) / "paket.zip"
     with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
-        out.write(remover, "Kaldir.exe")
+        if args.layout is None:
+            out.write(remover, "Kaldir.exe")
         out.write(library, f"python/{VERSION}.zip")
         # Bu dosya, bilgisayarda başka bir Python varsa ona karışılmasını önler.
         out.writestr(f"python/{VERSION}._pth", f"{VERSION}.zip\n.\n")
@@ -64,6 +75,12 @@ with tempfile.TemporaryDirectory() as temp:
             if file.suffix in (".exe", ".dll"):
                 out.write(file, file.relative_to(ROOT))
 
-    target = HERE / "FM Kariyer Kur.exe"
-    build(target, f"/resource:{package},paket.zip")
-print(f"{target} ({target.stat().st_size / 1e6:.0f} MB)")
+    if args.layout is not None:
+        args.layout.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(args.layout)
+        print(f"MSIX layout: {args.layout}")
+    else:
+        target = HERE / "FM Kariyer Kur.exe"
+        build(target, f"/resource:{package},paket.zip")
+        print(f"{target} ({target.stat().st_size / 1e6:.0f} MB)")
