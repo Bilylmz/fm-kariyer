@@ -1,36 +1,45 @@
-# Windows dağıtımı: MSIX prototipi
+# Windows dağıtımı
 
-FM Kariyer'in GitHub üzerinden indirilen EXE yükleyicisi imzasızdır. Yönetici izni gerektirmeyen kurulum zaten mevcut; UAC ile SmartScreen farklı mekanizmalardır.
+FM Kariyer'in GitHub EXE yükleyicisi dijital imzasızdır. SmartScreen indirilen dosyanın ve yayıncının itibarını değerlendirir. Yönetici izni istemeyen kurulum bu değerlendirmeyi değiştirmez.
 
-## Ücretsiz imzalama yolu
+## Ücretsiz MSIX yolu
 
-Microsoft Store, sertifikasyondan geçen MSIX paketini kendisi imzalar. Bu yöntem **GitHub'daki EXE'yi imzalamaz**. Store'a EXE/MSI gönderilirse geliştiricinin güvenilir Authenticode imzası gerekir.
+Microsoft Store sertifikasyondan geçen MSIX paketini imzalar. Bu imza Store üzerinden kurulan uygulamayı kapsar. GitHub EXE'sinin SmartScreen durumu ayrı kalır. Microsoft'un yeni bireysel geliştirici kayıt akışı ücretsizdir ve kimlik doğrulaması gerektirir.
 
-1. Partner Center'da uygulama adını ayır ve Package/Identity Name, Publisher ve PublisherDisplayName değerlerini al. Bunları tahmin etme.
-2. Windows x64 üzerinde Python 3.14 ve Windows SDK (MakeAppx) kurulu olsun. Repo'nun mevcut derleme bağımlılıkları geçerlidir.
-3. Repo kökünden PowerShell ile çalıştır:
+1. Store gönderimi için kimlik, yayıncı ve yayıncı görünen adını Partner Center'dan aynen al. Yerel test için ayrı bir paket kimliği ve test sertifikasına karşılık gelen yayıncı adı kullan.
+2. Windows x64 üzerinde Tcl/Tk bileşenini içeren 64 bit Python 3.14 ve Windows SDK MakeAppx kullan. Varsayılan çıktı `kurulum/FM-Kariyer.msix` dosyasıdır. Mevcut bir dosyanın üzerine yazılmaz.
+3. Repo kökünden paketi üret.
 
 ```powershell
-.\kurulum\msix.ps1 -Identity '<Identity Name>' -Publisher '<Publisher>' -PublisherDisplayName '<PublisherDisplayName>' -Version '1.0.0.0'
+.\kurulum\msix.ps1 -Identity '<Identity Name>' -Publisher '<Publisher>' -PublisherDisplayName '<PublisherDisplayName>' -Version 1.0.0.0
 ```
 
-Çıktı: `kurulum/FM-Kariyer.msix` (imzasız Store gönderim adayı). Bu dosya doğrudan son kullanıcıya dağıtılacak güvenilir imzalı paket değildir. Paketleme sırasında mevcut uygulama ve Python dosyaları kullanılır; özel EXE kurulum/kaldırma programları pakete dahil edilmez. Paket kimliği ve sürüm Partner Center ile eşleşmelidir. `runFullTrust` yeteneği Win32/Python mimarisi için gereklidir ve Store incelemesine tabidir.
+Çıktı imzasız Store gönderim adayıdır. Paket mevcut Python ve WebView2 uygulamasını kullanır ve özel EXE kurulum ve kaldırma programlarını içermez. Masaüstü uygulaması için gereken `runFullTrust` Store incelemesine tabidir. Windows 10 testinde WebView2 Runtime'ın mevcut olduğunu doğrula.
 
-## Test kapısı (henüz çalıştırılmadı)
+## Windows doğrulaması
 
-- `python -X utf8 -m unittest discover tests` ve `python kurulum/derle.py` ile mevcut EXE akışını doğrula.
-- MSIX üretimini ve manifest/asset doğrulamasını çalıştır; yerel paket testleri için yalnızca kontrollü test makinesinde güvenilen test sertifikası veya Partner Center test dağıtımı kullan. Güvenlik korumalarını kapatma.
-- Temiz Windows 10/11 x64 üzerinde standart kullanıcı olarak başlat; WebView2, yerel HTTP sunucusu, kayıt seçme/okuma, ikinci pencere, dışa aktarma, kayıtlı ayarlar, güncelleme/kaldırma ve veri saklama davranışlarını kontrol et. MSIX'in LocalAppData sanallaştırması nedeniyle EXE sürümündeki verilerle uyumluluğu ayrıca test et.
-- Windows App Certification Kit ve Store sertifikasyonunu çalıştır. Eski EXE ile yan yana kurulum ve veri geçişi doğrulanana kadar üretime alma.
-- GitHub EXE ve MSIX imzalarını ayrı doğrula. Store imzası GitHub EXE için SmartScreen itibarı sağlamaz.
+Windows 11 x64 (26300), Python 3.14.7 ve Windows SDK 10.0.26100 ile 65 test geçti. MakeAppx ile MSIX üretildi ve yeniden açıldı. Paketten çıkarılan Python ile yerel uygulama çalıştı, gerçek bir FM26 kaydı okundu, kariyer verileri yüklendi ve ayarlar paket dizininin dışına yazıldı. FM dosyasının SHA-256 özeti aynı kaldı. Mevcut EXE yükleyicisi yeniden derlendi ve Authenticode durumu `NotSigned` olarak doğrulandı. Ayrı bir yerel test kopyası imzalandı ve güvenilmeyen sertifika zinciri SignTool tarafından reddedildi.
 
-## GitHub EXE için ayrı seçenek
+Windows test oturumu AppX kurulumuna ve Windows App Certification Kit'e erişim vermedi. Temiz Windows 10 ve 11 test makinelerinde aşağıdakiler doğrulanana kadar Store hazırlığını tamamlanmış sayma:
 
-SignPath Foundation ücretsiz imzalama için OSI onaylı açık kaynak lisansı ve diğer uygunluk şartlarını arar. Repo kökünde `LICENSE` bulunamadı; kamuya açık repo olmak tek başına yeterli değildir. Proje sahibinin lisans kararını değiştirmeden başvuru yapma. Uygunluk ve onay alınırsa release akışına entegre et; alternatif olarak güvenilir bir kod imzalama sertifikası gerekir. Yeni imzalı EXE'lerde bile SmartScreen itibarı zamanla oluşabilir. İmzalama anahtarları repoya eklenmemelidir.
+- Test kopyasını yalnızca yalıtılmış test makinesinde güvenilen test sertifikasıyla imzala ve standart kullanıcıyla kur. Kurulum, Başlat menüsünden açılış, WebView2, ikinci açılış, kayıt seçici ve CSV/JSON dışa aktarmayı doğrula.
+- Ayarların ve listelerin güncelleme sonrasında korunduğunu dene. Mevcut EXE'den geçişi, yan yana kurulumu ve MSIX kaldırıldığında hangi verilerin kaldığını ayrı ayrı kontrol et. AppData sanallaştırması sonuca etki edebilir. Geçiş denemesinde kullanıcı verisinin bir yedeğini kullan.
+- Windows App Certification Kit'i çalıştır, sonra Partner Center ile gerçek paket kimliğini ve sertifikasyonu doğrula.
 
-Kaynaklar:
-- https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options
-- https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation
-- https://signpath.org/terms
+## GitHub EXE imzalama
 
-Bu prototip hesap açmaz, ücretli hizmet başlatmaz, sertifika oluşturmaz, paket yayımlamaz.
+SignPath Foundation, tüm proje bileşenleri için OSI onaylı bir açık kaynak lisansı ister. FM Kariyer için proje geneline uygulanmış böyle bir lisans bulunamadı. Gömülü `vendor/fmsave` MIT lisansı kendi bileşenini kapsar. Foundation ayrıca imzalanacak biçimin daha önce yayımlanmış olmasını, imzalama politikasını ve MFA'yı şart koşar. Mevcut lisans durumunda başvuru uygunluğu doğrulanamadı.
+
+Gelecekte güvenilir bir imzalama sağlayıcısı kullanılırsa önce EXE'yi derle, dağıtılacak son dosyayı sağlayıcı üzerinden imzala ve zaman damgası ekle. Yüklemeden önce aşağıdaki isteğe bağlı kontrolü çalıştır. Başarıda SHA-256 özeti yazdırılır. İmzasız, güven zinciri doğrulanmayan, zaman damgası eksik veya beklenen yayıncıyla uyuşmayan dosyalar reddedilir.
+
+```powershell
+.\kurulum\imza-dogrula.ps1 -Path '.\kurulum\FM Kariyer Kur.exe' -SignTool '<SDK signtool.exe tam yolu>' -Publisher '<beklenen sertifika Subject değeri>'
+```
+
+Geçerli bir Authenticode imzası SmartScreen'in ilk indirmede uyarı göstermeyeceğini garanti etmez. Yerel test sertifikaları genel dağıtım için güven sağlamaz.
+
+- [Microsoft SmartScreen itibarı](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+- [Microsoft MSIX imzalama ve sertifika seçenekleri](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview)
+- [Ücretsiz bireysel Store kaydı](https://learn.microsoft.com/en-us/windows/apps/publish/whats-new-individual-developer)
+- [Paketli masaüstü uygulamalarında AppData](https://learn.microsoft.com/en-us/windows/uwp/porting/desktop-to-uwp-behind-the-scenes)
+- [SignPath Foundation koşulları](https://signpath.org/terms)

@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9.-]{3,50}$')][string]$Identity,
     [Parameter(Mandatory=$true)][string]$Publisher,
     [Parameter(Mandatory=$true)][string]$PublisherDisplayName,
-    [Parameter(Mandatory=$true)][ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[0-9]{1,5}(\.[0-9]{1,5}){2}\.0$')][string]$Version,
     [string]$Output = (Join-Path $PSScriptRoot 'FM-Kariyer.msix'),
     [string]$MakeAppx,
     [string]$Python = 'python'
@@ -13,7 +13,11 @@ $ErrorActionPreference = 'Stop'
 if (@($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -or [int]($Version.Split('.')[0]) -eq 0) {
     throw 'Version components must be 0..65535; major must be nonzero.'
 }
-if ($Publisher -notmatch '^CN=') { throw 'Use the exact Publisher from Partner Center.' }
+try {
+    [void][Security.Cryptography.X509Certificates.X500DistinguishedName]::new($Publisher)
+} catch {
+    throw 'Publisher must be an X.500 distinguished name. For Store builds, copy it from Partner Center.'
+}
 if (-not $MakeAppx) {
     $command = Get-Command makeappx.exe -ErrorAction SilentlyContinue
     if ($command) { $MakeAppx = $command.Source }
@@ -31,12 +35,18 @@ if (-not $MakeAppx) {
 if (-not $MakeAppx -or -not (Test-Path $MakeAppx -PathType Leaf)) {
     throw 'Install the Windows SDK or supply -MakeAppx with its full path.'
 }
-$Output = [IO.Path]::GetFullPath($Output)
-if ([IO.Path]::GetExtension($Output) -ne '.msix' -or (Test-Path $Output)) {
+$Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
+if ([IO.Path]::GetExtension($Output) -ne '.msix' -or (Test-Path -LiteralPath $Output)) {
     throw 'Output must be a new .msix file.'
 }
+if (-not (Test-Path -LiteralPath (Split-Path $Output -Parent) -PathType Container)) {
+    throw 'The output directory must already exist.'
+}
 $root = Split-Path $PSScriptRoot -Parent
-$stage = Join-Path ([IO.Path]::GetTempPath()) ('fm-msix-' + [guid]::NewGuid().ToString('N'))
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$build = Join-Path $temp ('fm-msix-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $build 'layout'
+$package = Join-Path $build 'FM-Kariyer.msix'
 try {
     & $Python (Join-Path $PSScriptRoot 'derle.py') --layout $stage
     if ($LASTEXITCODE -ne 0) { throw 'Application layout build failed.' }
@@ -92,9 +102,12 @@ try {
 </Package>
 "@
     [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding($false)))
-    & $MakeAppx pack /d $stage /p $Output
+    & $MakeAppx pack /d $stage /p $package /o
     if ($LASTEXITCODE -ne 0) { throw 'MakeAppx failed.' }
+    [IO.File]::Move($package, $Output)
     Write-Host "Unsigned Store submission candidate: $Output"
 } finally {
-    if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    if ((Split-Path $build -Parent).TrimEnd('\') -eq $temp.TrimEnd('\') -and (Test-Path -LiteralPath $build)) {
+        Remove-Item -LiteralPath $build -Recurse -Force
+    }
 }
